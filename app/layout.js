@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Inter } from 'next/font/google';
 import Navbar from '@/components/Navbar';
 import { Scale } from 'lucide-react';
+import { LanguageProvider } from '@/components/LanguageProvider';
 
 const inter = Inter({ subsets: ['latin'] });
 
@@ -21,8 +22,12 @@ export default function RootLayout({ children }) {
           <div className="animate-blob absolute right-0 top-40 h-[28rem] w-[28rem] rounded-full bg-orange-200/50 blur-3xl" style={{ animationDelay: '-4s' }} />
           <div className="animate-blob absolute bottom-0 left-1/3 h-[28rem] w-[28rem] rounded-full bg-emerald-200/40 blur-3xl" style={{ animationDelay: '-8s' }} />
         </div>
-        <Navbar />
-        <main className="mx-auto min-h-[75vh] max-w-7xl px-4 py-10">{children}</main>
+        <LanguageProvider>
+  <Navbar />
+  <main className="mx-auto min-h-[75vh] max-w-7xl px-4 py-10">
+    {children}
+  </main>
+</LanguageProvider>
         <footer className="mt-10 border-t bg-white/60 backdrop-blur">
           <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 text-sm text-slate-500 md:grid-cols-3">
             <div>

@@ -1,7 +1,7 @@
 
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   FilePlus2,
@@ -19,6 +19,7 @@ import StatusBadge from '@/components/StatusBadge';
 import Counter from '@/components/Counter';
 import { getDepartment } from '@/lib/departments';
 import { fmtDate, daysLeft } from '@/lib/utils';
+import { useLanguage } from '@/components/LanguageProvider';
 
 function Stat({ icon: Icon, label, value, color }) {
   return (
@@ -38,6 +39,8 @@ function Stat({ icon: Icon, label, value, color }) {
 }
 
 export default function Dashboard() {
+  const { t } = useLanguage();
+
   const [me, setMe] = useState(null);
   const [list, setList] = useState(null);
   const [f, setF] = useState('all');
@@ -84,7 +87,7 @@ export default function Dashboard() {
         <AlertTriangle size={36} className="mx-auto text-rose-500" />
 
         <h2 className="mt-4 text-xl font-bold">
-          Unable to load dashboard
+          {t('unableToLoadDashboard')}
         </h2>
 
         <p className="mt-2 text-sm text-slate-500">{error}</p>
@@ -94,7 +97,7 @@ export default function Dashboard() {
           className="btn mt-5 bg-indigo-600 text-white"
         >
           <RefreshCw size={16} />
-          Try again
+          {t('tryAgain')}
         </button>
       </div>
     );
@@ -105,7 +108,7 @@ export default function Dashboard() {
       <div className="grid place-items-center py-24">
         <div className="h-10 w-10 animate-spin rounded-full border-4 border-indigo-200 border-t-indigo-600" />
         <p className="mt-3 text-sm text-slate-500">
-          Loading your dashboard...
+          {t('loadingDashboard')}
         </p>
       </div>
     );
@@ -173,6 +176,14 @@ export default function Dashboard() {
     .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate))
     .slice(0, 4);
 
+  const filters = [
+    ['all', t('all')],
+    ['pending', t('pending')],
+    ['urgent', t('urgent')],
+    ['overdue', t('overdue')],
+    ['done', t('closed')]
+  ];
+
   return (
     <div className="animate-fade-up space-y-8">
 
@@ -184,14 +195,14 @@ export default function Dashboard() {
           <div>
             <h1 className="text-3xl font-extrabold">
               {isOfficer
-                ? `${dept?.emoji || ''} ${dept?.name || 'Officer Dashboard'}`
-                : `Namaste, ${me.name?.split(' ')[0] || 'User'} 👋`}
+                ? `${dept?.emoji || ''} ${dept?.name || t('officerDashboard')}`
+                : `${t('namaste')}, ${me.name?.split(' ')[0] || 'User'} 👋`}
             </h1>
 
             <p className="text-indigo-100">
               {isOfficer
-                ? 'Public Information Officer console'
-                : 'Your RTI applications at a glance'}
+                ? t('officerSubtitle')
+                : t('citizenSubtitle')}
             </p>
           </div>
 
@@ -201,7 +212,7 @@ export default function Dashboard() {
               className="btn bg-white text-indigo-700 hover:bg-indigo-50"
             >
               <FilePlus2 size={16} />
-              New RTI
+              {t('newRTI')}
             </Link>
           )}
         </div>
@@ -211,21 +222,23 @@ export default function Dashboard() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat
           icon={Inbox}
-          label={isOfficer ? 'Total received' : 'Total filed'}
+          label={isOfficer ? t('totalReceived') : t('totalFiled')}
           value={list.length}
           color="bg-indigo-100 text-indigo-600"
         />
 
         <Stat
           icon={Clock}
-          label="Pending"
+          label={t('pending')}
           value={open.length}
           color="bg-amber-100 text-amber-600"
         />
 
         <Stat
           icon={isOfficer ? AlertTriangle : CheckCircle2}
-          label={isOfficer ? `Overdue • ${urgent.length} urgent` : 'Responded'}
+          label={isOfficer
+            ? `${t('overdue')} • ${urgent.length} ${t('urgent')}`
+            : t('responded')}
           value={isOfficer ? overdue.length : responded.length}
           color={isOfficer
             ? 'bg-rose-100 text-rose-600'
@@ -234,7 +247,7 @@ export default function Dashboard() {
 
         <Stat
           icon={CheckCircle2}
-          label="Closed"
+          label={t('closed')}
           value={done.length}
           color="bg-emerald-100 text-emerald-600"
         />
@@ -253,7 +266,7 @@ export default function Dashboard() {
                 <p className="text-xl font-extrabold leading-none">
                   {list.length}
                   <span className="block text-[10px] font-medium text-slate-500">
-                    total
+                    {t('total')}
                   </span>
                 </p>
               </div>
@@ -262,24 +275,24 @@ export default function Dashboard() {
             <ul className="space-y-1.5 text-xs">
               <li className="flex items-center gap-2">
                 <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
-                Pending ({open.length})
+                {t('pending')} ({open.length})
               </li>
 
               <li className="flex items-center gap-2">
                 <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
-                Responded ({responded.length})
+                {t('responded')} ({responded.length})
               </li>
 
               <li className="flex items-center gap-2">
                 <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
-                Rejected ({rejected.length})
+                {t('rejected')} ({rejected.length})
               </li>
             </ul>
           </div>
 
           <div className="card p-6 lg:col-span-2">
             <h3 className="mb-3 font-bold">
-              {isOfficer ? 'Due soonest' : 'By department'}
+              {isOfficer ? t('dueSoon') : t('byDepartment')}
             </h3>
 
             {isOfficer ? (
@@ -303,7 +316,9 @@ export default function Dashboard() {
                             : l <= 5
                               ? 'text-amber-600'
                               : 'text-slate-500'}>
-                            {l < 0 ? `${-l}d overdue` : `${l}d left`}
+                            {l < 0
+                              ? `${-l} ${t('daysOverdue')}`
+                              : `${l} ${t('daysLeft')}`}
                           </b>
                         </Link>
                       </li>
@@ -312,7 +327,7 @@ export default function Dashboard() {
                 </ul>
               ) : (
                 <p className="text-sm text-slate-500">
-                  No pending applications.
+                  {t('noPendingApplications')}
                 </p>
               )
             ) : (
@@ -353,13 +368,7 @@ export default function Dashboard() {
 
           {isOfficer ? (
             <div className="flex flex-wrap gap-2">
-              {[
-                ['all', 'All'],
-                ['pending', 'Pending'],
-                ['urgent', 'Urgent'],
-                ['overdue', 'Overdue'],
-                ['done', 'Closed']
-              ].map(([k, label]) => (
+              {filters.map(([k, label]) => (
                 <button
                   key={k}
                   onClick={() => setF(k)}
@@ -374,7 +383,7 @@ export default function Dashboard() {
               ))}
             </div>
           ) : (
-            <h2 className="text-lg font-bold">My applications</h2>
+            <h2 className="text-lg font-bold">{t('myApplications')}</h2>
           )}
 
           <div className="relative w-full sm:w-72">
@@ -385,7 +394,7 @@ export default function Dashboard() {
 
             <input
               className="input !pl-9"
-              placeholder="Search by ID or subject..."
+              placeholder={t('searchPlaceholder')}
               value={q}
               onChange={(e) => setQ(e.target.value)}
             />
@@ -396,7 +405,7 @@ export default function Dashboard() {
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-600">
             <ArrowUpDown size={16} />
-            Sort applications:
+            {t('sortApplications')}
           </div>
 
           <select
@@ -404,10 +413,10 @@ export default function Dashboard() {
             onChange={(e) => setSort(e.target.value)}
             className="input w-full sm:w-64"
           >
-            <option value="newest">Newest first</option>
-            <option value="oldest">Oldest first</option>
-            <option value="deadline">Nearest deadline</option>
-            <option value="deadline-latest">Farthest deadline</option>
+            <option value="newest">{t('newestFirst')}</option>
+            <option value="oldest">{t('oldestFirst')}</option>
+            <option value="deadline">{t('nearestDeadline')}</option>
+            <option value="deadline-latest">{t('farthestDeadline')}</option>
           </select>
         </div>
 
@@ -443,13 +452,13 @@ export default function Dashboard() {
 
                   {r.urgent && (
                     <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-600">
-                      URGENT
+                      {t('urgent').toUpperCase()}
                     </span>
                   )}
 
                   {isOfficer && r.ai?.confidence != null && (
                     <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-semibold text-violet-700">
-                      AI {r.ai.confidence}%
+                      {t('aiConfidence')} {r.ai.confidence}%
                     </span>
                   )}
                 </div>
@@ -460,9 +469,9 @@ export default function Dashboard() {
 
                 <p className="text-xs text-slate-500">
                   {isOfficer
-                    ? `By ${r.applicantName}`
+                    ? `${t('by')} ${r.applicantName}`
                     : `${d?.emoji || ''} ${d?.name || r.departmentId}`}
-                  {' • '}Filed {fmtDate(r.createdAt)}
+                  {' • '}{t('filed')} {fmtDate(r.createdAt)}
                 </p>
               </div>
 
@@ -475,7 +484,9 @@ export default function Dashboard() {
                         ? 'text-amber-600'
                         : 'text-slate-500'
                   }`}>
-                    {left < 0 ? `${-left}d overdue` : `${left}d left`}
+                    {left < 0
+                      ? `${-left} ${t('daysOverdue')}`
+                      : `${left} ${t('daysLeft')}`}
                   </span>
                 )}
 
@@ -496,8 +507,8 @@ export default function Dashboard() {
 
             <p className="mt-2 font-semibold">
               {q
-                ? 'No applications match your search.'
-                : 'No applications found in this category.'}
+                ? t('noApplicationsMatch')
+                : t('noApplicationsCategory')}
             </p>
 
             {!isOfficer && !q && (
@@ -505,7 +516,7 @@ export default function Dashboard() {
                 href="/submit"
                 className="mt-3 inline-block font-semibold text-indigo-600"
               >
-                File your first RTI →
+                {t('fileFirstRTI')} →
               </Link>
             )}
           </div>
@@ -514,7 +525,7 @@ export default function Dashboard() {
       </div>
 
       <p className="text-right text-xs text-slate-400">
-        Showing {sorted.length} of {list.length} applications
+        {t('showing')} {sorted.length} {t('of')} {list.length} {t('applications')}
       </p>
 
     </div>
