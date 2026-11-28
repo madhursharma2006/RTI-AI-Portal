@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
-import { mutateDB, nextUserId, safeUser } from '@/lib/db';
+import { pgRepo, safeUser } from '@/lib/pg-repo';
 import { createSession } from '@/lib/auth';
 import { isReservedDemoEmail } from '@/lib/demo';
+import { ARCHIVE_USER_EMAIL } from '@/lib/json-migration';
 import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { readJsonObject, validateRegisterPayload } from '@/lib/validation';
 
@@ -17,28 +18,25 @@ export async function POST(req) {
   if (!validated.ok) return NextResponse.json({ error: validated.error }, { status: 400 });
 
   const { name, email, password } = validated.data;
-  if (isReservedDemoEmail(email)) {
+  if (isReservedDemoEmail(email) || email.toLowerCase() === ARCHIVE_USER_EMAIL) {
     return NextResponse.json({ error: 'This email address is reserved and cannot be registered.' }, { status: 409 });
   }
 
   try {
-    const passwordHash = bcrypt.hashSync(password, 10);
-    const outcome = await mutateDB((db) => {
-      if (db.users.some((u) => u.email === email)) {
-        return { conflict: true };
-      }
-      const user = { id: nextUserId(db), name, email, role: 'citizen', passwordHash };
-      db.users.push(user);
-      return { conflict: false, user };
-    });
-
-    if (outcome.conflict) {
+    const existing = await pgRepo.findUserByEmail(email);
+    if (existing) {
       return NextResponse.json({ error: 'Email already registered.' }, { status: 409 });
     }
 
-    await createSession(outcome.user);
-    return NextResponse.json({ user: safeUser(outcome.user) });
-  } catch {
+    const passwordHash = bcrypt.hashSync(password, 10);
+    const user = await pgRepo.createCitizenUser({ name, email, passwordHash });
+
+    await createSession(user);
+    return NextResponse.json({ user: safeUser(user) });
+  } catch (err) {
+    if (err?.code === 'P2002') {
+      return NextResponse.json({ error: 'Email already registered.' }, { status: 409 });
+    }
     return NextResponse.json({ error: 'Unable to complete registration right now.' }, { status: 500 });
   }
 }

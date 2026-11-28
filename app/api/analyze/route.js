@@ -1,14 +1,14 @@
 import { NextResponse } from 'next/server';
-import { getDB } from '@/lib/db';
+import { pgRepo } from '@/lib/pg-repo';
 import { ruleBasedAnalyze } from '@/lib/ai';
-import { findSimilar, toSimilar } from '@/lib/rti';
+import { findSimilarRecords, toSimilar } from '@/lib/rti';
 import { getDepartment } from '@/lib/departments';
 import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { readJsonObject, validateAnalyzePayload } from '@/lib/validation';
 
 export const dynamic = 'force-dynamic';
 
-// Public, lightweight preview: rule-based triage + semantic search (no AI key used, no data saved)
+// Public, lightweight preview: rule-based triage + PostgreSQL precedent search (no AI key used, no data saved)
 export async function POST(req) {
   const limited = enforceRateLimit(req, RATE_LIMITS.analyze);
   if (limited) return limited;
@@ -23,8 +23,12 @@ export async function POST(req) {
   try {
     const { text } = validated.data;
     const a = ruleBasedAnalyze({ subject: text.slice(0, 120), description: text });
-    const hits = findSimilar(getDB(), text, null, 3);
-    const d = getDepartment(a.departmentId);
+    const [precedents, dept] = await Promise.all([
+      pgRepo.findRespondedPrecedents(),
+      pgRepo.getDepartmentById(a.departmentId),
+    ]);
+    const hits = findSimilarRecords(precedents, text, null, 3);
+    const d = dept || getDepartment(a.departmentId);
 
     return NextResponse.json({
       ready: true,

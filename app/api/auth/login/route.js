@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getDB, safeUser } from '@/lib/db';
+import { pgRepo, safeUser } from '@/lib/pg-repo';
 import { createSession } from '@/lib/auth';
 import { authenticateUser } from '@/lib/session';
 import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
@@ -20,9 +20,11 @@ export async function POST(req) {
     const accountLimited = enforceRateLimit(req, RATE_LIMITS.loginAccount, { scopeKey: `account:${email}` });
     if (accountLimited) return accountLimited;
 
-    const user = authenticateUser(getDB().users, email, password);
-    if (!user)
+    const existingUser = await pgRepo.findUserByEmail(email);
+    const user = authenticateUser(existingUser, email, password);
+    if (!user) {
       return NextResponse.json({ error: 'Invalid email or password.' }, { status: 401 });
+    }
     await createSession(user);
     return NextResponse.json({ user: safeUser(user) });
   } catch {

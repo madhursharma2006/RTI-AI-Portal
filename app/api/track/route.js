@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getDB } from '@/lib/db';
+import { pgRepo } from '@/lib/pg-repo';
 import { getDepartment } from '@/lib/departments';
 import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { sanitizePublicTimeline } from '@/lib/track';
@@ -12,18 +12,24 @@ export async function GET(req) {
 
   try {
     const id = (new URL(req.url).searchParams.get('id') || '').trim().toUpperCase();
-    const r = getDB().records.find((x) => x.id === id);
+    const r = await pgRepo.getTrackRecordById(id);
     if (!r) return NextResponse.json({ error: 'No application found with this ID.' }, { status: 404 });
-    const dept = getDepartment(r.departmentId);
+    const dept = r.department || getDepartment(r.departmentId);
     return NextResponse.json({
       id: r.id,
       status: r.status,
       department: `${dept.emoji} ${dept.name}`,
-      createdAt: r.createdAt,
-      dueDate: r.dueDate,
-      responseDate: r.responseDate || null,
+      createdAt: r.createdAt instanceof Date ? r.createdAt.toISOString() : r.createdAt,
+      dueDate: r.dueDate instanceof Date ? r.dueDate.toISOString() : r.dueDate,
+      responseDate: r.responseDate instanceof Date ? r.responseDate.toISOString() : r.responseDate || null,
       urgent: r.urgent,
-      timeline: sanitizePublicTimeline(r.timeline),
+      timeline: sanitizePublicTimeline(
+        r.timeline.map((ev) => ({
+          at: ev.at instanceof Date ? ev.at.toISOString() : ev.at,
+          status: ev.status,
+          note: ev.note,
+        }))
+      ),
     });
   } catch {
     return NextResponse.json({ error: 'Unable to look up application right now.' }, { status: 500 });

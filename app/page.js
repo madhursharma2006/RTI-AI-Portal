@@ -1,7 +1,6 @@
 import Link from 'next/link';
 import { FilePlus2, Search, Brain, ShieldCheck, Clock, Sparkles, Route, FileText, ArrowRight, Mic, BarChart3, Languages, CheckCircle2, User, Landmark, Bell } from 'lucide-react';
-import { getStats } from '@/lib/db';
-import { DEPARTMENTS } from '@/lib/departments';
+import { pgRepo } from '@/lib/pg-repo';
 import { isDemoModeEnabled } from '@/lib/demo';
 import Reveal from '@/components/Reveal';
 import Counter from '@/components/Counter';
@@ -11,8 +10,11 @@ import FAQ from '@/components/FAQ';
 
 export const dynamic = 'force-dynamic';
 
-export default function Home() {
-  const s = getStats();
+export default async function Home() {
+  const [s, departments] = await Promise.all([
+    pgRepo.getPortalStats(),
+    pgRepo.listDepartments(),
+  ]);
   const demoEnabled = isDemoModeEnabled();
   const stats = [
     { n: s.total, suf: '+', l: 'RTI Applications' },
@@ -34,7 +36,7 @@ export default function Home() {
     { i: Mic, t: 'Voice input', d: 'Dictate your request instead of typing — great on mobile.', c: 'from-sky-500 to-cyan-500' },
     { i: BarChart3, t: 'Live analytics', d: 'Dashboards with status split, department breakdown and due-soon lists.', c: 'from-fuchsia-500 to-purple-600' },
   ];
-  const loop = [...DEPARTMENTS, ...DEPARTMENTS];
+  const loop = [...departments, ...departments];
 
   return (
     <div className="space-y-28">

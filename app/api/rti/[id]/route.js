@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getDB } from '@/lib/db';
+import { pgRepo } from '@/lib/pg-repo';
 import { getSession } from '@/lib/auth';
 import { citizenView } from '@/lib/rti';
 import { canOfficerOrOwnerAccess, RtiRouteError, updateOfficerRti } from '@/lib/rti-service';
@@ -13,8 +13,10 @@ export async function GET(_req, { params }) {
     const { id } = await params;
     const user = await getSession();
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    const r = getDB().records.find((x) => x.id === id);
-    if (!r || !canOfficerOrOwnerAccess(r, user)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    const r = await pgRepo.findRtiApplicationById(id);
+    if (!r || !canOfficerOrOwnerAccess(r, user)) {
+      return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    }
     return NextResponse.json({ record: user.role === 'officer' ? r : citizenView(r), role: user.role });
   } catch {
     return NextResponse.json({ error: 'Unable to load application.' }, { status: 500 });
@@ -25,7 +27,9 @@ export async function PATCH(req, { params }) {
   try {
     const { id } = await params;
     const user = await getSession();
-    if (!user || user.role !== 'officer') return NextResponse.json({ error: 'Officers only.' }, { status: 403 });
+    if (!user || user.role !== 'officer') {
+      return NextResponse.json({ error: 'Officers only.' }, { status: 403 });
+    }
 
     const limited = enforceRateLimit(req, RATE_LIMITS.officerPatch, { scopeKey: `user:${user.id}` });
     if (limited) return limited;

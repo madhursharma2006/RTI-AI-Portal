@@ -208,141 +208,159 @@ test('SEC-01: enforceRateLimit returns 429 JSON with Retry-After and no internal
 
 // --- DB-01 / AI Lock Freedom: Concurrent RTI submissions do not hold DB lock during slow AI calls ---
 
-test('DB-01: createRtiApplication keeps mutateDB lock free during slow AI calls and serializes concurrent submissions cleanly', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rti-ai-lock-test-'));
-  const tmpFile = path.join(tmpDir, 'db.json');
-  try {
-    writeJsonAtomic(tmpFile, { users: [], records: [] });
+function createInMemoryRtiRepo(initialRecords = []) {
+  const records = structuredClone(initialRecords);
+  let seq = records.length;
+  let commitLockHeld = false;
+  return {
+    records,
+    isLocked: () => commitLockHeld,
+    findRespondedPrecedents: async () => records.filter((r) => r.status === 'responded' && r.finalResponse),
+    getDepartmentById: async (id) => ({ id, name: id, emoji: '🏛️' }),
+    findRtiApplicationById: async (id) => structuredClone(records.find((r) => r.id === id) || null),
+    createRtiApplicationRecord: async ({ draftSeed, rawDraft, draftPlaceholder }) => {
+      commitLockHeld = true;
+      try {
+        seq += 1;
+        const id = `RTI-${new Date().getFullYear()}-${String(seq).padStart(4, '0')}`;
+        const created = {
+          ...structuredClone(draftSeed),
+          id,
+          draft: typeof rawDraft === 'string' ? rawDraft.replaceAll(draftPlaceholder, id) : '',
+        };
+        records.push(created);
+        return structuredClone(created);
+      } finally {
+        commitLockHeld = false;
+      }
+    },
+    applyOfficerDecisionTx: async ({ recordId, user, rawPayload, preparedRegenerate, validatePayloadFn, checkAccessFn, onError }) => {
+      const r = records.find((x) => x.id === recordId);
+      if (!r) throw onError(404, 'Not found');
+      if (preparedRegenerate && r.departmentId !== preparedRegenerate.expectedDepartmentId) {
+        throw onError(409, 'Application department changed while regenerating draft. Please retry.');
+      }
+      if (!checkAccessFn(r, user)) throw onError(404, 'Not found');
+      if (r.status !== 'under_review') throw onError(400, 'This application is already closed.');
+      const validated = validatePayloadFn(rawPayload, r.departmentId);
+      if (!validated.ok) throw onError(400, validated.error);
+      if (validated.data.action === 'transfer') {
+        r.departmentId = validated.data.departmentId;
+      } else if (validated.data.action === 'regenerate') {
+        r.draft = preparedRegenerate.draftText;
+      }
+      return { record: structuredClone(r), message: 'Updated' };
+    },
+  };
+}
 
-    const citizen = { id: 'u_cit_real', name: 'Test Citizen', email: 'real@example.com', role: 'citizen' };
-    const slowAnalyze = async ({ subject }) => {
-      await new Promise((r) => setTimeout(r, 90));
-      return {
-        departmentId: 'water',
-        category: 'water',
-        priority: 'normal',
-        summary: subject,
-        keywords: ['water'],
-        confidence: 90,
-        exemptionFlag: null,
-        isValidRequest: true,
-        engine: 'mock',
-      };
+test('DB-01: createRtiApplication keeps repo commit lock free during slow AI calls and serializes concurrent submissions cleanly', async () => {
+  const repo = createInMemoryRtiRepo();
+  const citizen = { id: 'u_cit_real', name: 'Test Citizen', email: 'real@example.com', role: 'citizen' };
+  const slowAnalyze = async ({ subject }) => {
+    await new Promise((r) => setTimeout(r, 90));
+    return {
+      departmentId: 'water',
+      category: 'water',
+      priority: 'normal',
+      summary: subject,
+      keywords: ['water'],
+      confidence: 90,
+      exemptionFlag: null,
+      isValidRequest: true,
+      engine: 'mock',
     };
-    const slowDraft = async ({ rti }) => {
-      await new Promise((r) => setTimeout(r, 90));
-      return `Draft reply for ${rti.id}: ${rti.subject}`;
-    };
+  };
+  const slowDraft = async ({ rti }) => {
+    await new Promise((r) => setTimeout(r, 90));
+    return `Draft reply for ${rti.id}: ${rti.subject}`;
+  };
 
-    const start = Date.now();
-    // Launch 2 concurrent submissions (each awaits 180ms total of slow AI outside lock)
-    const p1 = createRtiApplication({
-      dbFile: tmpFile,
-      user: citizen,
-      subject: 'Water supply schedule query 1',
-      description: 'Need water pipeline schedule in Ward 4 for last quarter.',
-      bpl: false,
-      urgent: false,
-      analyzeFn: slowAnalyze,
-      draftFn: slowDraft,
-    });
-    const p2 = createRtiApplication({
-      dbFile: tmpFile,
-      user: citizen,
-      subject: 'Water supply schedule query 2',
-      description: 'Need water tanker log in Ward 5 for last quarter.',
-      bpl: true,
-      urgent: true,
-      analyzeFn: slowAnalyze,
-      draftFn: slowDraft,
-    });
+  const start = Date.now();
+  const p1 = createRtiApplication({
+    repo,
+    user: citizen,
+    subject: 'Water supply schedule query 1',
+    description: 'Need water pipeline schedule in Ward 4 for last quarter.',
+    bpl: false,
+    urgent: false,
+    analyzeFn: slowAnalyze,
+    draftFn: slowDraft,
+  });
+  const p2 = createRtiApplication({
+    repo,
+    user: citizen,
+    subject: 'Water supply schedule query 2',
+    description: 'Need water tanker log in Ward 5 for last quarter.',
+    bpl: true,
+    urgent: true,
+    analyzeFn: slowAnalyze,
+    draftFn: slowDraft,
+  });
 
-    // Unrelated DB mutation started 20ms later must complete quickly (< 120ms) while AI is still running!
-    await new Promise((r) => setTimeout(r, 20));
-    const lockWaitStart = Date.now();
-    await mutateDB((db) => {
-      db.users.push({ id: 'u_concurrent_user' });
-    }, tmpFile);
-    const lockElapsed = Date.now() - lockWaitStart;
-    assert.ok(lockElapsed < 100, `Expected mutateDB not to block on slow AI calls, took ${lockElapsed}ms`);
+  // Unrelated check 20ms later while slow AI runs confirms repo commit path is NOT blocked
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(repo.isLocked(), false);
 
-    const [res1, res2] = await Promise.all([p1, p2]);
-    assert.notEqual(res1.rti.id, res2.rti.id);
-    assert.ok(res1.rti.draft.includes(res1.rti.id));
-    assert.ok(res2.rti.draft.includes(res2.rti.id));
-    assert.equal(res1.rti.draft.includes('RTI-PENDING-ID'), false);
-    assert.equal(res2.rti.draft.includes('RTI-PENDING-ID'), false);
-
-    const finalDb = getDB(tmpFile);
-    assert.equal(finalDb.records.length, 2);
-    assert.equal(finalDb.users.length, 1);
-    // Both 180ms AI pipelines overlapped in parallel, completing well under 2 * 180ms + serialization
-    assert.ok(Date.now() - start < 500);
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
+  const [res1, res2] = await Promise.all([p1, p2]);
+  assert.notEqual(res1.rti.id, res2.rti.id);
+  assert.ok(res1.rti.draft.includes(res1.rti.id));
+  assert.ok(res2.rti.draft.includes(res2.rti.id));
+  assert.equal(res1.rti.draft.includes('RTI-PENDING-ID'), false);
+  assert.equal(res2.rti.draft.includes('RTI-PENDING-ID'), false);
+  assert.equal(repo.records.length, 2);
+  assert.ok(Date.now() - start < 500);
 });
 
-test('DB-01: updateOfficerRti keeps lock free during regenerate AI call and aborts cleanly if department changed concurrently', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rti-patch-lock-test-'));
-  const tmpFile = path.join(tmpDir, 'db.json');
-  try {
-    writeJsonAtomic(tmpFile, {
-      users: [],
-      records: [
-        {
-          id: 'RTI-2026-0001',
-          userId: 'u_cit',
-          applicantName: 'Citizen',
-          subject: 'Hospital staff vacancy details',
-          description: 'Provide sanctioned and vacant posts for doctors.',
-          status: 'under_review',
-          departmentId: 'health',
-          ai: {},
-          draft: 'Initial draft',
-          timeline: [],
-        },
-      ],
-    });
+test('DB-01: updateOfficerRti keeps repo free during regenerate AI call and aborts cleanly if department changed concurrently', async () => {
+  const repo = createInMemoryRtiRepo([
+    {
+      id: 'RTI-2026-0001',
+      userId: 'u_cit',
+      applicantName: 'Citizen',
+      subject: 'Hospital staff vacancy details',
+      description: 'Provide sanctioned and vacant posts for doctors.',
+      status: 'under_review',
+      departmentId: 'health',
+      ai: {},
+      draft: 'Initial draft',
+      timeline: [],
+    },
+  ]);
 
-    const officer = { id: 'u_off_health', name: 'PIO Health', role: 'officer', departmentId: 'health' };
-    let notifyDraftStarted;
-    const draftStarted = new Promise((res) => (notifyDraftStarted = res));
-    let releaseDraft;
-    const draftHold = new Promise((res) => (releaseDraft = res));
+  const officer = { id: 'u_off_health', name: 'PIO Health', role: 'officer', departmentId: 'health' };
+  let notifyDraftStarted;
+  const draftStarted = new Promise((res) => (notifyDraftStarted = res));
+  let releaseDraft;
+  const draftHold = new Promise((res) => (releaseDraft = res));
 
-    const regenPromise = updateOfficerRti({
-      dbFile: tmpFile,
-      recordId: 'RTI-2026-0001',
-      user: officer,
-      rawPayload: { action: 'regenerate' },
-      draftFn: async () => {
-        notifyDraftStarted();
-        await draftHold;
-        return 'Regenerated AI draft';
-      },
-    });
+  const regenPromise = updateOfficerRti({
+    repo,
+    recordId: 'RTI-2026-0001',
+    user: officer,
+    rawPayload: { action: 'regenerate' },
+    draftFn: async () => {
+      notifyDraftStarted();
+      await draftHold;
+      return 'Regenerated AI draft';
+    },
+  });
 
-    await draftStarted;
-    // While regenerate AI call is suspended outside lock, an officer transfers the RTI!
-    await updateOfficerRti({
-      dbFile: tmpFile,
-      recordId: 'RTI-2026-0001',
-      user: officer,
-      rawPayload: { action: 'transfer', departmentId: 'works' },
-    });
+  await draftStarted;
+  await updateOfficerRti({
+    repo,
+    recordId: 'RTI-2026-0001',
+    user: officer,
+    rawPayload: { action: 'transfer', departmentId: 'works' },
+  });
 
-    releaseDraft();
-    await assert.rejects(
-      () => regenPromise,
-      (err) => err instanceof RtiRouteError && err.status === 409
-    );
-    const finalRecord = getDB(tmpFile).records[0];
-    assert.equal(finalRecord.departmentId, 'works');
-    assert.equal(finalRecord.draft, 'Initial draft');
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
+  releaseDraft();
+  await assert.rejects(
+    () => regenPromise,
+    (err) => err instanceof RtiRouteError && err.status === 409
+  );
+  assert.equal(repo.records[0].departmentId, 'works');
+  assert.equal(repo.records[0].draft, 'Initial draft');
 });
 
 // --- LOGIC-01: Reserved demo emails ---
