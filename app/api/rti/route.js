@@ -3,6 +3,7 @@ import { getDB, saveDB, nextRtiId } from '@/lib/db';
 import { getSession } from '@/lib/auth';
 import { analyzeRTI, generateDraft } from '@/lib/ai';
 import { findSimilar, toSimilar, citizenView } from '@/lib/rti';
+import { resolveRtiDeadline } from '@/lib/rti-deadline';
 import { getDepartment } from '@/lib/departments';
 
 export const dynamic = 'force-dynamic';
@@ -43,6 +44,11 @@ export async function POST(req) {
   }
 
   const now = new Date();
+  const { isUrgent, createdAt, dueDate } = resolveRtiDeadline({
+    urgent,
+    priority: analysis.priority,
+    now,
+  });
   const rti = {
     id: nextRtiId(db),
     userId: user.id,
@@ -51,10 +57,10 @@ export async function POST(req) {
     subject: subject.trim(),
     description: description.trim(),
     bpl: !!bpl,
-    urgent: !!urgent || analysis.priority === 'urgent',
+    urgent: isUrgent,
     fee: bpl ? 0 : 10,
-    createdAt: now.toISOString(),
-    dueDate: new Date(now.getTime() + ((urgent ? 2 : 30) * 86400000)).toISOString(),
+    createdAt,
+    dueDate,
     status: 'under_review',
     departmentId,
     ai: { ...analysis, departmentId: analysis.departmentId, similar: toSimilar(hits) },
