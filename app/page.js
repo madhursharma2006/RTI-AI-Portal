@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { FilePlus2, Search, Brain, ShieldCheck, Clock, Sparkles, Route, FileText, ArrowRight, Mic, BarChart3, Languages, CheckCircle2, User, Landmark, Bell } from 'lucide-react';
 import { getStats } from '@/lib/db';
 import { DEPARTMENTS } from '@/lib/departments';
+import { isDemoModeEnabled } from '@/lib/demo';
 import Reveal from '@/components/Reveal';
 import Counter from '@/components/Counter';
 import RotatingWord from '@/components/RotatingWord';
@@ -12,6 +13,7 @@ export const dynamic = 'force-dynamic';
 
 export default function Home() {
   const s = getStats();
+  const demoEnabled = isDemoModeEnabled();
   const stats = [
     { n: s.total, suf: '+', l: 'RTI Applications' },
     { n: s.responded, suf: '', l: 'Responses Issued' },
@@ -161,7 +163,7 @@ export default function Home() {
             <ul className="mt-3 space-y-2 text-sm text-slate-600">
               {['AI insights, confidence and exemption alerts', 'Editable AI draft with precedent guidance', 'Approve, reject or transfer under Sec 6(3)', 'Overdue and urgent filters at a glance'].map((x) => <li key={x} className="flex gap-2"><CheckCircle2 size={16} className="mt-0.5 shrink-0 text-emerald-500" />{x}</li>)}
             </ul>
-            <Link href="/login" className="btn-primary mt-6">Officer demo login</Link>
+            <Link href="/login" className="btn-primary mt-6">{demoEnabled ? 'Officer demo login' : 'Officer login'}</Link>
           </div>
         </Reveal>
       </section>
@@ -178,9 +180,13 @@ export default function Home() {
           <div className="animate-blob absolute -left-10 -top-10 h-56 w-56 rounded-full bg-orange-400/30 blur-3xl" />
           <div className="animate-blob absolute -bottom-10 -right-10 h-56 w-56 rounded-full bg-green-400/30 blur-3xl" style={{ animationDelay: '-6s' }} />
           <h2 className="relative text-3xl font-extrabold sm:text-4xl">Transparency starts with a question.</h2>
-          <p className="relative mx-auto mt-3 max-w-xl text-indigo-100">Demo logins — Citizen: citizen@example.com / citizen123 • Officer: officer.health@gov.in / officer123</p>
+          {demoEnabled ? (
+            <p className="relative mx-auto mt-3 max-w-xl text-indigo-100">Demo logins — Citizen: citizen@example.com / citizen123 • Officer: officer.health@gov.in / officer123</p>
+          ) : (
+            <p className="relative mx-auto mt-3 max-w-xl text-indigo-100">File, track, and receive official RTI responses securely online.</p>
+          )}
           <div className="relative mt-6 flex flex-wrap justify-center gap-3">
-            <Link href="/login" className="btn bg-white !px-8 !py-3 text-indigo-700 hover:bg-indigo-50">Try the demo</Link>
+            <Link href="/login" className="btn bg-white !px-8 !py-3 text-indigo-700 hover:bg-indigo-50">{demoEnabled ? 'Try the demo' : 'Login'}</Link>
             <Link href="/submit" className="btn border border-white/40 !px-8 !py-3 text-white hover:bg-white/10">File an RTI</Link>
           </div>
         </section>

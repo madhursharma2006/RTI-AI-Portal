@@ -1,11 +1,15 @@
 import './globals.css';
 import Link from 'next/link';
-import { Inter } from 'next/font/google';
+import localFont from 'next/font/local';
 import Navbar from '@/components/Navbar';
 import { Scale } from 'lucide-react';
 import { LanguageProvider } from '@/components/LanguageProvider';
 
-const inter = Inter({ subsets: ['latin'] });
+const appFont = localFont({
+  src: './fonts/GeistVF.woff',
+  weight: '100 900',
+  fallback: ['system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+});
 
 export const metadata = {
   title: 'RTI·AI – Smart Right to Information Portal',
@@ -15,7 +19,7 @@ export const metadata = {
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
-      <body className={inter.className}>
+      <body className={appFont.className}>
         <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
           <div className="bg-grid absolute inset-0" />
           <div className="animate-blob absolute -left-32 -top-32 h-[30rem] w-[30rem] rounded-full bg-indigo-300/40 blur-3xl" />

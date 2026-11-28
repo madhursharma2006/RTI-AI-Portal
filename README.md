@@ -47,6 +47,7 @@ AI-assisted Right to Information (RTI Act, 2005) portal built with **Next.js 14 
 | `JWT_SECRET` | **Required in production** (`>= 32` chars); optional in dev | Dev fallback only when `NODE_ENV !== 'production'` | HS256 signing & verification key for `rti_session` cookies ([lib/jwt.js](lib/jwt.js)). |
 | `ANTHROPIC_API_KEY` | Optional | Falls back to rule-based triage & templates | Enables Anthropic Claude API calls in [lib/ai.js](lib/ai.js). Whitespace-only values are ignored. |
 | `ANTHROPIC_MODEL` | Optional | `claude-sonnet-5-5` | Claude model identifier passed to the Anthropic Messages API when `ANTHROPIC_API_KEY` is set. |
+| `ENABLE_DEMO_ACCOUNTS` | Optional | Enabled in dev; **disabled in production** | Explicit opt-in (`true`) to enable seeded demo accounts in production for controlled demos only. **Never enable on public production deployments.** |
 
 ### Generating a Safe `JWT_SECRET`
 
@@ -82,9 +83,9 @@ When running in production (`NODE_ENV=production` / `npm run build` + `npm run s
 
 ## Security & Architecture Warnings
 
-- **Seeded Demo Accounts Warning**: [data/db.json](data/db.json) and [lib/db.js](lib/db.js) currently include pre-seeded citizen and department PIO demo accounts with publicly documented demo credentials. **These accounts MUST NOT be used as production credentials.** Demo-account production security (gating/removal) will be addressed in a separate task.
+- **Seeded Demo Accounts Protection**: Seeded citizen and department PIO demo accounts are enabled in local development (`NODE_ENV !== 'production'`), and **disabled by default in production** across seeding (`lib/db.js`), login (`app/api/auth/login/route.js`), session checks (`lib/auth.js`, `middleware.js`), and UI pages (`app/page.js`, `app/login/page.js`). Setting `ENABLE_DEMO_ACCOUNTS=true` opts in for controlled private demos only and **must never be enabled on a publicly accessible production deployment**. Legacy demo entries in `data/db.json` remain blocked in production unless opted in.
 - **Current Storage Limitations**: Application data is currently stored in a local JSON file ([data/db.json](data/db.json)) via synchronous filesystem reads/writes ([lib/db.js](lib/db.js)). This is not safe for concurrent production traffic or serverless/ephemeral hosting and is scheduled for replacement in Phase 2 (Database Foundation).
-- **Offline Build Note**: [app/layout.js](app/layout.js) currently loads `Inter` via `next/font/google`, which requires network access to `fonts.googleapis.com` during an uncached `npm run build`.
+- **Local Fonts**: [app/layout.js](app/layout.js) loads [app/fonts/GeistVF.woff](app/fonts/GeistVF.woff) via `next/font/local` with system-font fallbacks, so builds and runtime require no external font network access.
 
 ---
 
