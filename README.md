@@ -1,36 +1,105 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# RTI·AI Portal
 
-## Getting Started
+AI-assisted Right to Information (RTI Act, 2005) portal built with **Next.js 14 (App Router)**, **React 18**, and **Tailwind CSS**. Citizens can submit, track, and search RTI requests; Public Information Officers (PIOs) can review AI-assisted triage insights, edit or regenerate formal response drafts, approve/reject requests, and transfer applications under Section 6(3).
 
-First, run the development server:
+> **Important Notice — Prototype Status**
+> This project is currently undergoing Phase 1 stabilization before database migration and feature completion. It is **not production-ready** in its current state.
+
+---
+
+## Requirements
+
+- **Node.js** (verified locally on `v24.13.0`)
+- **npm** (`11.6.2` or compatible)
+
+---
+
+## Installation & Local Setup
+
+1. **Install locked dependencies:**
+
+   ```bash
+   npm ci
+   ```
+
+2. **Create local environment configuration:**
+
+   Copy `.env.example` to `.env.local` (never commit `.env` or `.env.*` files containing secrets):
+
+   ```bash
+   cp .env.example .env.local
+   ```
+
+3. **Run the development server:**
+
+   ```bash
+   npm run dev
+   ```
+
+   Open [http://localhost:3000](http://localhost:3000) in your browser.
+
+---
+
+## Environment Variables
+
+| Variable | Required? | Default / Fallback | Purpose |
+|---|---|---|---|
+| `JWT_SECRET` | **Required in production** (`>= 32` chars); optional in dev | Dev fallback only when `NODE_ENV !== 'production'` | HS256 signing & verification key for `rti_session` cookies ([lib/jwt.js](lib/jwt.js)). |
+| `ANTHROPIC_API_KEY` | Optional | Falls back to rule-based triage & templates | Enables Anthropic Claude API calls in [lib/ai.js](lib/ai.js). Whitespace-only values are ignored. |
+| `ANTHROPIC_MODEL` | Optional | `claude-sonnet-5-5` | Claude model identifier passed to the Anthropic Messages API when `ANTHROPIC_API_KEY` is set. |
+
+### Generating a Safe `JWT_SECRET`
+
+Use a cryptographically random value of at least 32 characters (64 hex characters recommended):
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Or with OpenSSL:
 
-You can start editing the page by modifying `app/page.js`. The page auto-updates as you edit the file.
+```bash
+openssl rand -base64 32
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### AI Fallback Behavior (`ANTHROPIC_API_KEY` Absent or Blank)
 
-## Learn More
+- When `ANTHROPIC_API_KEY` is unset or whitespace-only, **no Anthropic SDK calls are made**.
+- Triage (`analyzeRTI`) uses deterministic keyword/exemption rules (`ruleBasedAnalyze`) paired with TF-IDF precedent search ([lib/semantic.js](lib/semantic.js)).
+- Officer reply drafting (`generateDraft`) produces a structured RTI Act 2005 letter template with `[Officer: ...]` placeholders and precedent guidance (`templateDraft`).
 
-To learn more about Next.js, take a look at the following resources:
+---
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Production Configuration Requirements
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+When running in production (`NODE_ENV=production` / `npm run build` + `npm run start`):
 
-## Deploy on Vercel
+- `JWT_SECRET` **must** be set and at least **32 characters** long; otherwise authentication middleware and session endpoints fail closed (`500`).
+- Session cookies automatically enforce the `Secure` flag in production ([lib/auth.js](lib/auth.js)), so serve production traffic over **HTTPS**.
+- Do **not** deploy with the seeded demo accounts or local JSON storage enabled (see warnings below).
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+---
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Security & Architecture Warnings
+
+- **Seeded Demo Accounts Warning**: [data/db.json](data/db.json) and [lib/db.js](lib/db.js) currently include pre-seeded citizen and department PIO demo accounts with publicly documented demo credentials. **These accounts MUST NOT be used as production credentials.** Demo-account production security (gating/removal) will be addressed in a separate task.
+- **Current Storage Limitations**: Application data is currently stored in a local JSON file ([data/db.json](data/db.json)) via synchronous filesystem reads/writes ([lib/db.js](lib/db.js)). This is not safe for concurrent production traffic or serverless/ephemeral hosting and is scheduled for replacement in Phase 2 (Database Foundation).
+- **Offline Build Note**: [app/layout.js](app/layout.js) currently loads `Inter` via `next/font/google`, which requires network access to `fonts.googleapis.com` during an uncached `npm run build`.
+
+---
+
+## Commands
+
+```bash
+# Start development server
+npm run dev
+
+# Run unit tests (Node.js built-in test runner)
+node --test tests/*.test.mjs
+
+# Create production build
+npm run build
+
+# Start production server (requires NODE_ENV=production & JWT_SECRET >= 32 chars)
+npm run start
+```
