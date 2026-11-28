@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Send, Brain, Search, CheckCircle2, Info, Mic, Sparkles, ShieldAlert, Lightbulb } from 'lucide-react';
+import { Send, Brain, Search, CheckCircle2, Info, Mic, Sparkles, ShieldAlert, Lightbulb, Paperclip, X, FileText } from 'lucide-react';
 import { getDepartment } from '@/lib/departments';
 import { fetchJson } from '@/lib/client-fetch';
 import { fmtDate } from '@/lib/utils';
@@ -26,7 +26,9 @@ function Confetti() {
 
 export default function SubmitForm() {
   const [f, setF] = useState({ subject: '', description: '', bpl: false, urgent: false });
+  const [attachments, setAttachments] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [uploadingDocs, setUploadingDocs] = useState(false);
   const [err, setErr] = useState('');
   const [res, setRes] = useState(null);
   const [preview, setPreview] = useState(null);
@@ -70,6 +72,35 @@ export default function SubmitForm() {
     rec.start();
   };
 
+  const handleFileChange = (e) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    const allowed = ['application/pdf', 'image/jpeg', 'image/png'];
+    const valid = [];
+    for (const file of files) {
+      if (!allowed.includes(file.type)) {
+        setErr('Only PDF, JPEG, and PNG files are allowed.');
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        setErr('Each file must be 5 MB or less.');
+        return;
+      }
+      valid.push(file);
+    }
+    if (attachments.length + valid.length > 3) {
+      setErr('You can attach a maximum of 3 supporting documents.');
+      return;
+    }
+    setAttachments((prev) => [...prev, ...valid]);
+    setErr('');
+    e.target.value = '';
+  };
+
+  const removeAttachment = (index) => {
+    setAttachments((prev) => prev.filter((_, i) => i !== index));
+  };
+
   const submit = async (e) => {
     e.preventDefault();
     setLoading(true);
@@ -79,9 +110,34 @@ export default function SubmitForm() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(f),
     });
+    if (!out.ok) {
+      setLoading(false);
+      return setErr(out.error);
+    }
+    if (!out.data?.record) {
+      setLoading(false);
+      return setErr('Unexpected response from the server.');
+    }
+
+    if (attachments.length > 0) {
+      setUploadingDocs(true);
+      for (const file of attachments) {
+        try {
+          const fd = new FormData();
+          fd.append('applicationId', out.data.record.id);
+          fd.append('file', file);
+          await fetch('/api/documents/upload', {
+            method: 'POST',
+            body: fd,
+          });
+        } catch (uploadErr) {
+          console.error('Document upload error:', uploadErr);
+        }
+      }
+      setUploadingDocs(false);
+    }
+
     setLoading(false);
-    if (!out.ok) return setErr(out.error);
-    if (!out.data?.record) return setErr('Unexpected response from the server.');
     setRes(out.data);
   };
 
@@ -141,8 +197,57 @@ export default function SubmitForm() {
         </div>
         <label className="flex items-center gap-3 text-sm"><input type="checkbox" className="h-4 w-4 accent-indigo-600" checked={f.bpl} onChange={(e) => setF({ ...f, bpl: e.target.checked })} /> I belong to a Below Poverty Line (BPL) family — fee exempted</label>
         <label className="flex items-center gap-3 text-sm"><input type="checkbox" className="h-4 w-4 accent-rose-600" checked={f.urgent} onChange={(e) => setF({ ...f, urgent: e.target.checked })} /> Concerns the life or liberty of a person (reply within 48 hours)</label>
+
+        {/* Supporting Documents Attachment Picker */}
+        <div className="space-y-2 border-t pt-4">
+          <div className="flex items-center justify-between">
+            <label className="label !mb-0 flex items-center gap-1.5 font-bold">
+              <Paperclip size={14} className="text-slate-500" /> Supporting Documents (Optional)
+            </label>
+            <span className="text-xs text-slate-400">{attachments.length}/3 attached</span>
+          </div>
+          <p className="text-xs text-slate-500">
+            Attach relevant proofs, previous correspondence, or official notices (PDF, JPG, PNG up to 5 MB each).
+          </p>
+
+          {attachments.length < 3 && (
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 px-4 py-2.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100/50">
+              <Paperclip size={14} /> Add Attachment
+              <input
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                multiple
+                onChange={handleFileChange}
+                className="hidden"
+              />
+            </label>
+          )}
+
+          {attachments.length > 0 && (
+            <div className="space-y-1.5 pt-1">
+              {attachments.map((file, idx) => (
+                <div key={idx} className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs border border-slate-200">
+                  <div className="flex items-center gap-2 truncate">
+                    <FileText size={14} className="text-indigo-600 shrink-0" />
+                    <span className="truncate font-medium text-slate-700">{file.name}</span>
+                    <span className="text-slate-400">({(file.size / 1024).toFixed(0)} KB)</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removeAttachment(idx)}
+                    className="text-slate-400 hover:text-rose-600"
+                    title="Remove"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
         {err && <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{err}</p>}
-        <button className="btn-primary w-full !py-3" disabled={loading}><Send size={16} /> {loading ? 'AI is analysing your request…' : `Submit (Fee ₹${f.bpl ? 0 : 10})`}</button>
+        <button className="btn-primary w-full !py-3" disabled={loading}><Send size={16} /> {loading ? (uploadingDocs ? 'Uploading attached documents…' : 'AI is analysing your request…') : `Submit (Fee ₹${f.bpl ? 0 : 10})`}</button>
       </form>
 
       <aside className="space-y-4">

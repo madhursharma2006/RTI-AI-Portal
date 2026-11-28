@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { Sparkles, Save, RefreshCw, Send, XCircle, Shuffle, AlertTriangle, History, Brain, ArrowLeft } from 'lucide-react';
+import { Sparkles, Save, RefreshCw, Send, XCircle, Shuffle, AlertTriangle, History, Brain, ArrowLeft, Paperclip, FileText, Download, Upload } from 'lucide-react';
 import StatusBadge from '@/components/StatusBadge';
 import Timeline from '@/components/Timeline';
 import { DEPARTMENTS, getDepartment } from '@/lib/departments';
@@ -23,6 +23,35 @@ export default function Application() {
   const [transferTo, setTransferTo] = useState('');
   const [notFound, setNotFound] = useState(false);
   const [loadError, setLoadError] = useState('');
+  const [uploadingDoc, setUploadingDoc] = useState(false);
+  const [docError, setDocError] = useState('');
+
+  const handleDocUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setDocError('');
+    setUploadingDoc(true);
+    try {
+      const fd = new FormData();
+      fd.append('applicationId', rec.id);
+      fd.append('file', file);
+      const res = await fetch('/api/documents/upload', {
+        method: 'POST',
+        body: fd,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setDocError(data.error || 'Failed to upload document.');
+      } else {
+        await load();
+      }
+    } catch {
+      setDocError('Error uploading document.');
+    } finally {
+      setUploadingDoc(false);
+      e.target.value = '';
+    }
+  };
 
   const load = async () => {
     setLoadError('');
@@ -118,6 +147,71 @@ export default function Application() {
               <span className="rounded-full bg-slate-100 px-3 py-1">Due: {fmtDate(rec.dueDate)}</span>
               {rec.urgent && <span className="rounded-full bg-rose-100 px-3 py-1 font-bold text-rose-600">URGENT – Life/Liberty</span>}
             </div>
+          </section>
+
+          {/* Supporting Documents Section */}
+          <section className="card p-6">
+            <div className="flex items-center justify-between">
+              <h2 className="flex items-center gap-2 font-bold">
+                <Paperclip size={18} className="text-indigo-600" /> Supporting Documents
+              </h2>
+              <span className="text-xs text-slate-400">
+                {(rec.documents?.length || 0)}/3 attached
+              </span>
+            </div>
+
+            {docError && (
+              <p className="mt-2 text-xs text-rose-600">{docError}</p>
+            )}
+
+            {rec.documents && rec.documents.length > 0 ? (
+              <div className="mt-3 space-y-2">
+                {rec.documents.map((doc) => (
+                  <div
+                    key={doc.id}
+                    className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs"
+                  >
+                    <div className="flex items-center gap-2.5 truncate">
+                      <FileText size={16} className="text-indigo-600 shrink-0" />
+                      <div className="truncate">
+                        <p className="font-semibold text-slate-800 truncate">{doc.fileName}</p>
+                        <p className="text-[11px] text-slate-400">
+                          {(doc.fileSize / 1024).toFixed(0)} KB • {fmtDate(doc.createdAt)}
+                        </p>
+                      </div>
+                    </div>
+                    <a
+                      href={`/api/documents/${doc.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn-ghost !py-1 !px-2.5 inline-flex items-center gap-1 text-xs text-indigo-600 font-semibold"
+                    >
+                      <Download size={13} /> View
+                    </a>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-2 text-xs text-slate-500">
+                No supporting documents attached to this application.
+              </p>
+            )}
+
+            {(!isOfficer || role === 'citizen') && open && (rec.documents?.length || 0) < 3 && (
+              <div className="mt-4 border-t pt-3">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 px-3.5 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100/50">
+                  <Upload size={13} />
+                  <span>{uploadingDoc ? 'Uploading document...' : 'Attach additional document'}</span>
+                  <input
+                    type="file"
+                    disabled={uploadingDoc}
+                    accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                    onChange={handleDocUpload}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+            )}
           </section>
 
           {/* CITIZEN: response */}

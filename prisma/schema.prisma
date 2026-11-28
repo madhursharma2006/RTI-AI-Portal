@@ -28,6 +28,14 @@ enum TimelineStatus {
   rejected
 }
 
+enum AppealStatus {
+  submitted
+  under_review
+  hearing_scheduled
+  disposed
+  rejected
+}
+
 model Department {
   id           String           @id
   name         String
@@ -48,10 +56,16 @@ model User {
   passwordHash         String?
   isDemo               Boolean          @default(false)
   isSystemArchive      Boolean          @default(false)
+  phone                String?
+  address              String?
+  languagePreference   String           @default("en")
   createdAt            DateTime         @default(now())
   updatedAt            DateTime         @updatedAt
   filedApplications    RtiApplication[] @relation("ApplicantApplications")
   assignedApplications RtiApplication[] @relation("AssignedOfficerApplications")
+  notifications        Notification[]   @relation("UserNotifications")
+  documents            SupportingDocument[] @relation("UserDocuments")
+  appeals              FirstAppeal[]    @relation("UserAppeals")
 
   @@index([departmentId])
 }
@@ -83,6 +97,9 @@ model RtiApplication {
   timeline          TimelineEvent[]
   similarReferences SimilarReference[] @relation("SourceApplication")
   referencedBy      SimilarReference[] @relation("MatchedApplication")
+  notifications     Notification[]
+  documents         SupportingDocument[]
+  firstAppeal       FirstAppeal?
 
   @@index([userId, createdAt(sort: Desc)])
   @@index([departmentId, status, createdAt(sort: Desc)])
@@ -136,4 +153,69 @@ model SimilarReference {
 model RtiSequence {
   year      Int @id
   lastValue Int @default(0)
+}
+
+model Notification {
+  id            String          @id @default(cuid())
+  userId        String
+  user          User            @relation("UserNotifications", fields: [userId], references: [id], onDelete: Cascade)
+  applicationId String?
+  application   RtiApplication? @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  title         String
+  message       String          @db.Text
+  type          String
+  read          Boolean         @default(false)
+  createdAt     DateTime        @default(now())
+
+  @@index([userId, read, createdAt(sort: Desc)])
+  @@index([applicationId])
+}
+
+model SupportingDocument {
+  id            String         @id @default(cuid())
+  applicationId String
+  application   RtiApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User           @relation("UserDocuments", fields: [userId], references: [id], onDelete: Cascade)
+  fileName      String
+  fileSize      Int
+  mimeType      String
+  storagePath   String
+  createdAt     DateTime       @default(now())
+
+  @@index([applicationId])
+  @@index([userId])
+}
+
+model FirstAppeal {
+  id            String               @id @default(cuid())
+  applicationId String               @unique
+  application   RtiApplication       @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User                 @relation("UserAppeals", fields: [userId], references: [id], onDelete: Cascade)
+  grounds       String
+  description   String               @db.Text
+  reliefSought  String               @db.Text
+  status        AppealStatus         @default(submitted)
+  orderDecision String?              @db.Text
+  orderDate     DateTime?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  timeline      AppealTimelineEvent[]
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([status])
+}
+
+model AppealTimelineEvent {
+  id        String       @id @default(cuid())
+  appealId  String
+  appeal    FirstAppeal  @relation(fields: [appealId], references: [id], onDelete: Cascade)
+  seq       Int
+  at        DateTime
+  status    AppealStatus
+  note      String       @db.Text
+
+  @@unique([appealId, seq])
+  @@index([appealId, at, seq])
 }

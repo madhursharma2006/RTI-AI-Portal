@@ -12,7 +12,8 @@ import {
   ArrowRight,
   Search,
   RefreshCw,
-  ArrowUpDown
+  ArrowUpDown,
+  Bell
 } from 'lucide-react';
 
 import StatusBadge from '@/components/StatusBadge';
@@ -49,12 +50,14 @@ export default function Dashboard() {
   const [q, setQ] = useState('');
   const [sort, setSort] = useState('newest');
   const [error, setError] = useState('');
+  const [unreadCount, setUnreadCount] = useState(0);
 
   async function loadDashboard() {
     setError('');
-    const [meOut, listOut] = await Promise.all([
+    const [meOut, listOut, notifOut] = await Promise.all([
       fetchJson('/api/auth/me'),
       fetchJson('/api/rti'),
+      fetchJson('/api/notifications/unread-count'),
     ]);
 
     if (listOut.status === 401 || meOut.status === 401 || (meOut.ok && !meOut.data?.user)) {
@@ -74,6 +77,7 @@ export default function Dashboard() {
 
     setMe(meOut.data.user);
     setList(listOut.data.records);
+    setUnreadCount(notifOut.ok ? notifOut.data?.unreadCount || 0 : 0);
   }
 
   useEffect(() => {
@@ -216,6 +220,27 @@ export default function Dashboard() {
           )}
         </div>
       </div>
+
+      {/* Unread Notifications Alert */}
+      {unreadCount > 0 && (
+        <div className="flex items-center justify-between rounded-2xl border border-indigo-200 bg-indigo-50/80 p-4 text-sm text-indigo-950 shadow-sm">
+          <div className="flex items-center gap-3">
+            <span className="grid h-9 w-9 place-items-center rounded-xl bg-indigo-600 text-white">
+              <Bell size={18} />
+            </span>
+            <div>
+              <p className="font-bold">You have {unreadCount} unread notification{unreadCount > 1 ? 's' : ''}</p>
+              <p className="text-xs text-indigo-700">Updates regarding your applications or upcoming deadlines.</p>
+            </div>
+          </div>
+          <Link
+            href="/notifications"
+            className="btn btn-ghost bg-white text-xs font-semibold text-indigo-700 hover:bg-indigo-100 shadow-sm"
+          >
+            View Notifications
+          </Link>
+        </div>
+      )}
 
       {/* Statistics */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

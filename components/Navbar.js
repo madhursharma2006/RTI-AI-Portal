@@ -11,7 +11,9 @@ import {
   LogOut,
   Menu,
   X,
-  Globe
+  Globe,
+  Bell,
+  User as UserIcon
 } from 'lucide-react';
 
 export default function Navbar() {
@@ -20,6 +22,7 @@ export default function Navbar() {
   const { language, languages, changeLanguage, t } = useLanguage();
 
   const [user, setUser] = useState(null);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [pct, setPct] = useState(0);
@@ -39,12 +42,19 @@ export default function Navbar() {
 
     async function getUser() {
       try {
-        const out = await fetchJson('/api/auth/me');
+        const [out, countOut] = await Promise.all([
+          fetchJson('/api/auth/me'),
+          fetchJson('/api/notifications/unread-count'),
+        ]);
         if (active) {
           setUser(out.ok ? out.data?.user || null : null);
+          setUnreadCount(countOut.ok ? countOut.data?.unreadCount || 0 : 0);
         }
       } catch {
-        if (active) setUser(null);
+        if (active) {
+          setUser(null);
+          setUnreadCount(0);
+        }
       } finally {
         if (active) setAuthLoading(false);
       }
@@ -189,19 +199,39 @@ export default function Navbar() {
             {!authLoading && (
               user ? (
                 <>
-                  <span className="grid h-9 w-9 place-items-center rounded-full bg-gradient-to-br from-orange-400 to-indigo-600 text-sm font-bold text-white">
-                    {firstLetter}
-                  </span>
+                  <Link
+                    href="/notifications"
+                    className="relative grid h-9 w-9 place-items-center rounded-lg text-slate-600 transition hover:bg-slate-100"
+                    title={t('notifications') || 'Notifications'}
+                    aria-label={t('notifications') || 'Notifications'}
+                  >
+                    <Bell size={18} />
+                    {unreadCount > 0 && (
+                      <span className="absolute -top-1 -right-1 grid h-5 min-w-[20px] place-items-center rounded-full bg-rose-600 px-1 text-[11px] font-bold text-white shadow-sm">
+                        {unreadCount > 9 ? '9+' : unreadCount}
+                      </span>
+                    )}
+                  </Link>
 
-                  <div className="leading-tight">
-                    <p className="max-w-[160px] truncate text-sm font-semibold">
-                      {user.name || 'User'}
-                    </p>
+                  <Link
+                    href="/profile"
+                    className="flex items-center gap-2 rounded-lg p-1 transition hover:bg-slate-100"
+                    title={t('profile') || 'Profile'}
+                  >
+                    <span className="grid h-9 w-9 place-items-center rounded-full bg-gradient-to-br from-orange-400 to-indigo-600 text-sm font-bold text-white">
+                      {firstLetter}
+                    </span>
 
-                    <p className="text-xs capitalize text-slate-500">
-                      {user.role || 'Citizen'}
-                    </p>
-                  </div>
+                    <div className="leading-tight text-left">
+                      <p className="max-w-[140px] truncate text-sm font-semibold text-slate-800">
+                        {user.name || 'User'}
+                      </p>
+
+                      <p className="text-xs capitalize text-slate-500">
+                        {user.role || 'Citizen'}
+                      </p>
+                    </div>
+                  </Link>
 
                   <button
                     onClick={logout}
@@ -283,10 +313,35 @@ export default function Navbar() {
                     </div>
                   </div>
 
+                  <Link
+                    href="/notifications"
+                    onClick={() => setOpen(false)}
+                    className="flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Bell size={16} />
+                      {t('notifications') || 'Notifications'}
+                    </span>
+                    {unreadCount > 0 && (
+                      <span className="rounded-full bg-rose-600 px-2 py-0.5 text-xs font-bold text-white">
+                        {unreadCount}
+                      </span>
+                    )}
+                  </Link>
+
+                  <Link
+                    href="/profile"
+                    onClick={() => setOpen(false)}
+                    className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100"
+                  >
+                    <UserIcon size={16} />
+                    {t('profile') || 'Profile'}
+                  </Link>
+
                   <button
                     onClick={logout}
                     disabled={logoutLoading}
-                    className="btn-ghost w-full"
+                    className="btn-ghost mt-2 w-full justify-start gap-2"
                   >
                     <LogOut size={16} />
                     {logoutLoading ? 'Logging out...' : t('logout')}

@@ -1,0 +1,78 @@
+import { NextResponse } from 'next/server';
+import { getSession } from '@/lib/auth';
+import { pgRepo } from '@/lib/pg-repo';
+import { saveSupportingDocument, ALLOWED_MIME_TYPES, MAX_FILE_SIZE } from '@/lib/documents';
+import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
+import { logSanitizedDbError } from '@/lib/pg-errors';
+
+export const dynamic = 'force-dynamic';
+
+export async function POST(req) {
+  try {
+    const user = await getSession();
+    if (!user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const limited = enforceRateLimit(req, RATE_LIMITS.generalWrite, { scopeKey: `user:${user.id}` });
+    if (limited) return limited;
+
+    const formData = await req.formData();
+    const applicationId = formData.get('applicationId');
+    const file = formData.get('file');
+
+    if (typeof applicationId !== 'string' || !applicationId.trim()) {
+      return NextResponse.json({ error: 'Missing applicationId.' }, { status: 400 });
+    }
+
+    if (!file || typeof file.arrayBuffer !== 'function') {
+      return NextResponse.json({ error: 'Missing file upload.' }, { status: 400 });
+    }
+
+    const app = await pgRepo.findRtiApplicationById(applicationId);
+    if (!app) {
+      return NextResponse.json({ error: 'RTI application not found.' }, { status: 404 });
+    }
+
+    // Only applicant or officer can upload documents
+    if (app.userId !== user.id && !(user.role === 'officer' && user.departmentId === app.departmentId)) {
+      return NextResponse.json({ error: 'Forbidden: You cannot attach documents to this application.' }, { status: 403 });
+    }
+
+    if (!ALLOWED_MIME_TYPES.has(file.type)) {
+      return NextResponse.json({ error: 'Invalid file type. Only PDF, JPEG, and PNG are allowed.' }, { status: 400 });
+    }
+
+    if (file.size > MAX_FILE_SIZE) {
+      return NextResponse.json({ error: 'File size exceeds maximum 5 MB limit.' }, { status: 400 });
+    }
+
+    const arrayBuffer = await file.arrayBuffer();
+    const fileBuffer = Buffer.from(arrayBuffer);
+
+    const doc = await saveSupportingDocument({
+      applicationId: app.id,
+      userId: user.id,
+      fileName: file.name,
+      mimeType: file.type,
+      fileBuffer,
+    });
+
+    return NextResponse.json({
+      document: {
+        id: doc.id,
+        applicationId: doc.applicationId,
+        fileName: doc.fileName,
+        fileSize: doc.fileSize,
+        mimeType: doc.mimeType,
+        createdAt: doc.createdAt,
+      },
+    });
+  } catch (err) {
+    if (err.message && (err.message.includes('Maximum') || err.message.includes('Unsupported') || err.message.includes('exceeds'))) {
+      return NextResponse.json({ error: err.message }, { status: 400 });
+    }
+    logSanitizedDbError('documents-upload', err);
+    return NextResponse.json({ error: 'Unable to upload document.' }, { status: 500 });
+  }
+}

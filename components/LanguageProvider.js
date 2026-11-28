@@ -61,6 +61,12 @@ const translations = {
     aiConfidence: 'AI confidence',
     applicant: 'Applicant',
     by: 'By',
+    notifications: 'Notifications',
+    profile: 'Profile',
+    supportingDocuments: 'Supporting Documents',
+    uploadDocument: 'Upload Document',
+    markAllRead: 'Mark all as read',
+    noNotifications: 'No notifications yet',
   },
 
   hi: {
@@ -681,6 +687,20 @@ export function LanguageProvider({ children }) {
       setLanguage(savedLanguage);
     }
 
+    // Check user preference from /api/auth/me and sync if available
+    fetch('/api/auth/me')
+      .then((res) => res.json())
+      .then((data) => {
+        const pref = data?.user?.languagePreference;
+        if (pref && translations[pref]) {
+          if (!savedLanguage) {
+            setLanguage(pref);
+            localStorage.setItem('rti-language', pref);
+          }
+        }
+      })
+      .catch(() => {});
+
     setMounted(true);
   }, []);
 
@@ -693,6 +713,13 @@ export function LanguageProvider({ children }) {
 
     setLanguage(code);
     localStorage.setItem('rti-language', code);
+
+    // Sync preference to user profile in PostgreSQL if authenticated
+    fetch('/api/profile', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ languagePreference: code }),
+    }).catch(() => {});
   };
 
   const t = (key) => {
