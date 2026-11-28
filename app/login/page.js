@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { LogIn, User, ShieldCheck } from 'lucide-react';
+import { getSafeRedirectPath } from '@/lib/redirect';
 
 export default function Login() {
   const [f, setF] = useState({ email: '', password: '' });
@@ -15,7 +16,7 @@ export default function Login() {
     const d = await res.json();
     if (!res.ok) { setErr(d.error); setLoading(false); return; }
     const next = new URLSearchParams(window.location.search).get('next');
-    window.location.href = next || '/dashboard';
+    window.location.href = getSafeRedirectPath(next);
   };
 
   return (
