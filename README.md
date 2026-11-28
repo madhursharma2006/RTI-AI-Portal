@@ -106,4 +106,20 @@ npm run build
 
 # Start production server (requires NODE_ENV=production & JWT_SECRET >= 32 chars)
 npm run start
+
+# Migrate existing data/db.json records into PostgreSQL (explicit Stage 3 operation)
+npm run db:migrate-json
 ```
+
+---
+
+## Stage 3 — JSON-to-PostgreSQL Data Migration
+
+The repository includes an explicit, non-destructive migration command (`npm run db:migrate-json`) backed by [lib/json-migration.js](lib/json-migration.js) and [scripts/migrate-json-to-postgres.mjs](scripts/migrate-json-to-postgres.mjs).
+
+- **Scope boundary**: Running `npm run db:migrate-json` transfers data from `data/db.json` into the PostgreSQL `rti_ai_portal` database without switching live Next.js runtime persistence (application routes continue reading/writing `data/db.json` until Stage 4). It never runs automatically at startup or during `npm run dev`.
+- **Prerequisites**: PostgreSQL running locally, `DATABASE_URL` configured in `.env`, `npx prisma migrate status` up to date, and `npx prisma generate` run.
+- **Safety & Idempotency**: Computes and verifies SHA-256 hashes of `data/db.json` before and after migration (read-only on source JSON). Runs inside a single `prisma.$transaction`: missing rows are inserted, exact matching rows are skipped cleanly, and any conflicting existing destination row aborts the transaction cleanly without overwriting or deleting data.
+- **Archive Sentinel (`u_archive`)**: Archived applications referencing `userId: "u_archive"` are linked to a dedicated non-loginable sentinel account (`isSystemArchive: true`, `passwordHash: null`) rejected by both login authentication and JWT session resolution ([lib/session.js](lib/session.js)).
+- **Year-Specific Sequences**: `RtiSequence` is initialized from the highest existing numeric RTI suffix per year (e.g., `2025 -> 15`, `2026 -> 17`) and never lowered if a higher sequence already exists.
+- **Post-Migration Validation & Failures**: Verifies table counts, preserved IDs, password hashes, FK integrity, timeline `seq` ordering, similarity scores, and sequences automatically; failures report the stage and exit non-zero without printing credentials.

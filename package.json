@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "db:migrate-json": "node scripts/migrate-json-to-postgres.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.39.0",
