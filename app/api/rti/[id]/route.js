@@ -1,84 +1,54 @@
 import { NextResponse } from 'next/server';
-import { getDB, saveDB } from '@/lib/db';
+import { getDB } from '@/lib/db';
 import { getSession } from '@/lib/auth';
-import { generateDraft } from '@/lib/ai';
-import { findSimilar, toSimilar, citizenView } from '@/lib/rti';
-import { getDepartment } from '@/lib/departments';
-import { readJsonObject, validateOfficerPatchPayload } from '@/lib/validation';
+import { citizenView } from '@/lib/rti';
+import { canOfficerOrOwnerAccess, RtiRouteError, updateOfficerRti } from '@/lib/rti-service';
+import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
+import { readJsonObject } from '@/lib/validation';
 
 export const dynamic = 'force-dynamic';
 
-const canAccess = (r, u) => (u.role === 'officer' ? u.departmentId === r.departmentId : r.userId === u.id);
-const ev = (status, note) => ({ at: new Date().toISOString(), status, note });
-
 export async function GET(_req, { params }) {
-  const user = await getSession();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  const r = getDB().records.find((x) => x.id === params.id);
-  if (!r || !canAccess(r, user)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-  return NextResponse.json({ record: user.role === 'officer' ? r : citizenView(r), role: user.role });
+  try {
+    const { id } = await params;
+    const user = await getSession();
+    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const r = getDB().records.find((x) => x.id === id);
+    if (!r || !canOfficerOrOwnerAccess(r, user)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    return NextResponse.json({ record: user.role === 'officer' ? r : citizenView(r), role: user.role });
+  } catch {
+    return NextResponse.json({ error: 'Unable to load application.' }, { status: 500 });
+  }
 }
 
 export async function PATCH(req, { params }) {
-  const user = await getSession();
-  if (!user || user.role !== 'officer') return NextResponse.json({ error: 'Officers only.' }, { status: 403 });
+  try {
+    const { id } = await params;
+    const user = await getSession();
+    if (!user || user.role !== 'officer') return NextResponse.json({ error: 'Officers only.' }, { status: 403 });
 
-  const parsed = await readJsonObject(req);
-  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+    const limited = enforceRateLimit(req, RATE_LIMITS.officerPatch, { scopeKey: `user:${user.id}` });
+    if (limited) return limited;
 
-  const db = getDB();
-  const r = db.records.find((x) => x.id === params.id);
-  if (!r || !canAccess(r, user)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-  if (r.status !== 'under_review') return NextResponse.json({ error: 'This application is already closed.' }, { status: 400 });
+    const parsed = await readJsonObject(req);
+    if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
 
-  const validated = validateOfficerPatchPayload(parsed.data, r.departmentId);
-  if (!validated.ok) return NextResponse.json({ error: validated.error }, { status: 400 });
-
-  const body = validated.data;
-  let message = 'Saved';
-
-  switch (body.action) {
-    case 'save_draft':
-      r.draft = body.draft;
-      message = 'Draft saved';
-      break;
-
-    case 'regenerate': {
-      const hits = findSimilar(db, `${r.subject} ${r.description}`, r.id);
-      r.ai.similar = toSimilar(hits);
-      r.draft = await generateDraft({ rti: r, department: getDepartment(r.departmentId), similar: hits });
-      message = 'AI draft regenerated';
-      break;
+    if (parsed.data.action === 'regenerate') {
+      const aiLimited = enforceRateLimit(req, RATE_LIMITS.aiRegenerate, { scopeKey: `user:${user.id}` });
+      if (aiLimited) return aiLimited;
     }
 
-    case 'approve':
-      r.draft = body.finalResponse;
-      r.finalResponse = body.finalResponse;
-      r.status = 'responded';
-      r.responseDate = new Date().toISOString();
-      r.assignedOfficerId = user.id;
-      r.timeline.push(ev('responded', `Response approved and sent by ${user.name}`));
-      message = 'Response approved and sent to applicant';
-      break;
+    const result = await updateOfficerRti({
+      recordId: id,
+      user,
+      rawPayload: parsed.data,
+    });
 
-    case 'reject':
-      r.status = 'rejected';
-      r.rejectionReason = body.reason;
-      r.finalResponse = body.reason;
-      r.responseDate = new Date().toISOString();
-      r.timeline.push(ev('rejected', `Rejected: ${body.reason}`));
-      message = 'Application rejected';
-      break;
-
-    case 'transfer': {
-      const from = getDepartment(r.departmentId).name;
-      r.departmentId = body.departmentId;
-      r.timeline.push(ev('under_review', `Transferred from ${from} to ${getDepartment(body.departmentId).name} under Section 6(3)`));
-      message = 'Transferred under Section 6(3)';
-      break;
+    return NextResponse.json(result);
+  } catch (err) {
+    if (err instanceof RtiRouteError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
     }
+    return NextResponse.json({ error: 'Unable to update application right now.' }, { status: 500 });
   }
-
-  saveDB(db);
-  return NextResponse.json({ record: r, message });
 }

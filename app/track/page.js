@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Search, Check } from 'lucide-react';
 import Timeline from '@/components/Timeline';
 import StatusBadge from '@/components/StatusBadge';
+import { fetchJson } from '@/lib/client-fetch';
 import { fmtDate, daysLeft } from '@/lib/utils';
 
 export default function Track() {
@@ -13,11 +14,14 @@ export default function Track() {
 
   const go = async (e) => {
     e.preventDefault();
-    setLoading(true); setErr(''); setData(null);
-    const r = await fetch(`/api/track?id=${encodeURIComponent(id)}`);
-    const d = await r.json();
+    setLoading(true);
+    setErr('');
+    setData(null);
+    const out = await fetchJson(`/api/track?id=${encodeURIComponent(id)}`);
     setLoading(false);
-    r.ok ? setData(d) : setErr(d.error);
+    if (!out.ok) return setErr(out.error);
+    if (!out.data?.id) return setErr('Unexpected response from the server.');
+    setData(out.data);
   };
 
   const closed = data && ['responded', 'rejected'].includes(data.status);

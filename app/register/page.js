@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { UserPlus } from 'lucide-react';
+import { fetchJson } from '@/lib/client-fetch';
 
 export default function Register() {
   const [f, setF] = useState({ name: '', email: '', password: '' });
@@ -10,10 +11,18 @@ export default function Register() {
 
   const submit = async (e) => {
     e.preventDefault();
-    setLoading(true); setErr('');
-    const res = await fetch('/api/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(f) });
-    const d = await res.json();
-    if (!res.ok) { setErr(d.error); setLoading(false); return; }
+    setLoading(true);
+    setErr('');
+    const out = await fetchJson('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(f),
+    });
+    if (!out.ok) {
+      setErr(out.error);
+      setLoading(false);
+      return;
+    }
     window.location.href = '/dashboard';
   };
 

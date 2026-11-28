@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useLanguage } from '@/components/LanguageProvider';
+import { fetchJson } from '@/lib/client-fetch';
 import {
   Scale,
   LogOut,
@@ -27,7 +28,7 @@ export default function Navbar() {
 
   const links = [
     { href: '/', label: t('home') },
-    { href: '/submit', label: t('submit') },
+    ...(user?.role === 'officer' ? [] : [{ href: '/submit', label: t('submit') }]),
     { href: '/track', label: t('track') },
     { href: '/archive', label: t('archive') },
     { href: '/dashboard', label: t('dashboard') },
@@ -38,14 +39,11 @@ export default function Navbar() {
 
     async function getUser() {
       try {
-        const response = await fetch('/api/auth/me');
-        const data = await response.json();
-
+        const out = await fetchJson('/api/auth/me');
         if (active) {
-          setUser(data.user || null);
+          setUser(out.ok ? out.data?.user || null : null);
         }
-      } catch (error) {
-        console.error('Authentication check failed:', error);
+      } catch {
         if (active) setUser(null);
       } finally {
         if (active) setAuthLoading(false);

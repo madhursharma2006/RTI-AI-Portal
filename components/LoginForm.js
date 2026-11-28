@@ -3,6 +3,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { LogIn, User, ShieldCheck } from 'lucide-react';
 import { getSafeRedirectPath } from '@/lib/redirect';
+import { fetchJson } from '@/lib/client-fetch';
 
 export default function LoginForm({ demoPresets = null }) {
   const [f, setF] = useState({ email: '', password: '' });
@@ -13,14 +14,13 @@ export default function LoginForm({ demoPresets = null }) {
     e.preventDefault();
     setLoading(true);
     setErr('');
-    const res = await fetch('/api/auth/login', {
+    const out = await fetchJson('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(f),
     });
-    const d = await res.json();
-    if (!res.ok) {
-      setErr(d.error);
+    if (!out.ok) {
+      setErr(out.error);
       setLoading(false);
       return;
     }

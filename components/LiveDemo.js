@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Brain, Search, ShieldAlert, Sparkles, Zap } from 'lucide-react';
 import { getDepartment } from '@/lib/departments';
+import { fetchJson } from '@/lib/client-fetch';
 
 const SAMPLES = [
   'Please share tender and contractor details for repair of the pothole road near Rampur village',
@@ -17,15 +18,24 @@ export default function LiveDemo() {
 
   useEffect(() => {
     if (text.trim().length < 12) { setRes(null); return; }
+    const controller = new AbortController();
     const t = setTimeout(async () => {
       setLoading(true);
-      try {
-        const r = await fetch('/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
-        setRes(await r.json());
-      } catch {}
-      setLoading(false);
+      const out = await fetchJson('/api/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+        signal: controller.signal,
+      });
+      if (!out.aborted) {
+        if (out.ok && out.data) setRes(out.data);
+        setLoading(false);
+      }
     }, 450);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(t);
+      controller.abort();
+    };
   }, [text]);
 
   return (

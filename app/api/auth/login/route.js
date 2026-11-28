@@ -2,19 +2,30 @@ import { NextResponse } from 'next/server';
 import { getDB, safeUser } from '@/lib/db';
 import { createSession } from '@/lib/auth';
 import { authenticateUser } from '@/lib/session';
+import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { readJsonObject, validateLoginPayload } from '@/lib/validation';
 
 export async function POST(req) {
+  const limited = enforceRateLimit(req, RATE_LIMITS.login);
+  if (limited) return limited;
+
   const parsed = await readJsonObject(req);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
 
   const validated = validateLoginPayload(parsed.data);
   if (!validated.ok) return NextResponse.json({ error: validated.error }, { status: 400 });
 
-  const { email, password } = validated.data;
-  const user = authenticateUser(getDB().users, email, password);
-  if (!user)
-    return NextResponse.json({ error: 'Invalid email or password.' }, { status: 401 });
-  await createSession(user);
-  return NextResponse.json({ user: safeUser(user) });
+  try {
+    const { email, password } = validated.data;
+    const accountLimited = enforceRateLimit(req, RATE_LIMITS.loginAccount, { scopeKey: `account:${email}` });
+    if (accountLimited) return accountLimited;
+
+    const user = authenticateUser(getDB().users, email, password);
+    if (!user)
+      return NextResponse.json({ error: 'Invalid email or password.' }, { status: 401 });
+    await createSession(user);
+    return NextResponse.json({ user: safeUser(user) });
+  } catch {
+    return NextResponse.json({ error: 'Unable to process login right now.' }, { status: 500 });
+  }
 }

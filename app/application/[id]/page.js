@@ -6,6 +6,7 @@ import { Sparkles, Save, RefreshCw, Send, XCircle, Shuffle, AlertTriangle, Histo
 import StatusBadge from '@/components/StatusBadge';
 import Timeline from '@/components/Timeline';
 import { DEPARTMENTS, getDepartment } from '@/lib/departments';
+import { fetchJson } from '@/lib/client-fetch';
 import { fmtDate, daysLeft } from '@/lib/utils';
 
 export default function Application() {
@@ -19,27 +20,49 @@ export default function Application() {
   const [showReject, setShowReject] = useState(false);
   const [transferTo, setTransferTo] = useState('');
   const [notFound, setNotFound] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
   const load = async () => {
-    const r = await fetch(`/api/rti/${id}`);
-    if (!r.ok) return setNotFound(true);
-    const d = await r.json();
-    setRec(d.record); setRole(d.role); setDraft(d.record.draft || '');
+    setLoadError('');
+    const out = await fetchJson(`/api/rti/${id}`);
+    if (!out.ok) {
+      if (out.status === 404 || out.status === 401 || out.status === 403) {
+        setNotFound(true);
+      } else {
+        setLoadError(out.error);
+      }
+      return;
+    }
+    if (!out.data?.record) {
+      setLoadError('Unexpected response from the server.');
+      return;
+    }
+    setRec(out.data.record);
+    setRole(out.data.role);
+    setDraft(out.data.record.draft || '');
   };
   useEffect(() => { load(); }, [id]);
 
   const act = async (action, extra = {}) => {
-    setBusy(action); setMsg(null);
-    const r = await fetch(`/api/rti/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...extra }) });
-    const d = await r.json();
+    setBusy(action);
+    setMsg(null);
+    const out = await fetchJson(`/api/rti/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, ...extra }),
+    });
     setBusy('');
-    if (!r.ok) return setMsg({ ok: false, t: d.error });
-    setMsg({ ok: true, t: d.message });
+    if (!out.ok) return setMsg({ ok: false, t: out.error });
+    setMsg({ ok: true, t: out.data?.message || 'Saved' });
     if (action === 'transfer') return (window.location.href = '/dashboard');
-    setRec(d.record); setDraft(d.record.draft || '');
+    if (out.data?.record) {
+      setRec(out.data.record);
+      setDraft(out.data.record.draft || '');
+    }
     setShowReject(false);
   };
 
+  if (loadError) return <p className="py-20 text-center text-rose-600">{loadError}</p>;
   if (notFound) return <p className="py-20 text-center text-slate-500">Application not found or access denied.</p>;
   if (!rec) return <p className="py-20 text-center text-slate-500">Loading…</p>;
 

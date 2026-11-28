@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Search, Brain } from 'lucide-react';
 import { getDepartment } from '@/lib/departments';
+import { fetchJson } from '@/lib/client-fetch';
 import { fmtDate } from '@/lib/utils';
 
 export default function Archive() {
@@ -9,14 +10,19 @@ export default function Archive() {
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
+  const [err, setErr] = useState('');
 
   const run = async (query) => {
     setLoading(true);
-    const r = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
-    const d = await r.json();
-    setResults(d.results);
-    setSearched(!!query);
+    setErr('');
+    const out = await fetchJson(`/api/search?q=${encodeURIComponent(query)}`);
     setLoading(false);
+    if (!out.ok) {
+      setErr(out.error);
+      return;
+    }
+    setResults(Array.isArray(out.data?.results) ? out.data.results : []);
+    setSearched(!!query);
   };
 
   useEffect(() => { run(''); }, []);
@@ -30,6 +36,7 @@ export default function Archive() {
           <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. hospital medicine stock, damaged roads, pension list…" />
           <button className="btn-primary" disabled={loading}><Search size={16} /> Search</button>
         </form>
+        {err && <p className="mt-4 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{err}</p>}
       </div>
 
       <p className="flex items-center gap-2 text-sm text-slate-500"><Brain size={16} /> {searched ? `${results.length} semantic matches` : 'Recently answered RTIs'}</p>

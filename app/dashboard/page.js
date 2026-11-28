@@ -18,6 +18,7 @@ import {
 import StatusBadge from '@/components/StatusBadge';
 import Counter from '@/components/Counter';
 import { getDepartment } from '@/lib/departments';
+import { fetchJson } from '@/lib/client-fetch';
 import { fmtDate, daysLeft } from '@/lib/utils';
 import { useLanguage } from '@/components/LanguageProvider';
 
@@ -49,32 +50,24 @@ export default function Dashboard() {
   const [error, setError] = useState('');
 
   async function loadDashboard() {
-    try {
-      setError('');
+    setError('');
+    const [meOut, listOut] = await Promise.all([
+      fetchJson('/api/auth/me'),
+      fetchJson('/api/rti'),
+    ]);
 
-      const [meResponse, listResponse] = await Promise.all([
-        fetch('/api/auth/me'),
-        fetch('/api/rti')
-      ]);
-
-      if (!meResponse.ok || !listResponse.ok) {
-        throw new Error('Unable to load dashboard data.');
-      }
-
-      const [m, l] = await Promise.all([
-        meResponse.json(),
-        listResponse.json()
-      ]);
-
-      if (!m.user || !Array.isArray(l.records)) {
-        throw new Error('Invalid dashboard response.');
-      }
-
-      setMe(m.user);
-      setList(l.records);
-    } catch (err) {
-      setError(err.message || 'Something went wrong.');
+    if (!meOut.ok || !listOut.ok) {
+      setError(listOut.error || meOut.error || 'Unable to load dashboard data.');
+      return;
     }
+
+    if (!meOut.data?.user || !Array.isArray(listOut.data?.records)) {
+      setError('Invalid dashboard response.');
+      return;
+    }
+
+    setMe(meOut.data.user);
+    setList(listOut.data.records);
   }
 
   useEffect(() => {
