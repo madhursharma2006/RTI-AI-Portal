@@ -1,0 +1,139 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../generated/prisma"
+  runtime             = "nodejs"
+  moduleFormat        = "esm"
+  importFileExtension = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  citizen
+  officer
+}
+
+enum RtiStatus {
+  under_review
+  responded
+  rejected
+}
+
+enum TimelineStatus {
+  submitted
+  under_review
+  responded
+  rejected
+}
+
+model Department {
+  id           String           @id
+  name         String
+  emoji        String
+  keywords     String[]         @default([])
+  officers     User[]
+  applications RtiApplication[]
+  aiSuggested  AiAnalysis[]
+}
+
+model User {
+  id                   String           @id
+  name                 String
+  email                String           @unique
+  role                 UserRole
+  departmentId         String?
+  department           Department?      @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  passwordHash         String?
+  isDemo               Boolean          @default(false)
+  isSystemArchive      Boolean          @default(false)
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+  filedApplications    RtiApplication[] @relation("ApplicantApplications")
+  assignedApplications RtiApplication[] @relation("AssignedOfficerApplications")
+
+  @@index([departmentId])
+}
+
+model RtiApplication {
+  id                String             @id
+  userId            String
+  applicant         User               @relation("ApplicantApplications", fields: [userId], references: [id], onDelete: Restrict)
+  assignedOfficerId String?
+  assignedOfficer   User?              @relation("AssignedOfficerApplications", fields: [assignedOfficerId], references: [id], onDelete: SetNull)
+  departmentId      String
+  department        Department         @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  applicantName     String
+  applicantEmail    String?
+  subject           String
+  description       String             @db.Text
+  bpl               Boolean            @default(false)
+  urgent            Boolean            @default(false)
+  fee               Int                @default(10)
+  status            RtiStatus          @default(under_review)
+  draft             String             @db.Text @default("")
+  finalResponse     String?            @db.Text
+  rejectionReason   String?            @db.Text
+  createdAt         DateTime           @default(now())
+  dueDate           DateTime
+  responseDate      DateTime?
+  updatedAt         DateTime           @updatedAt
+  aiAnalysis        AiAnalysis?
+  timeline          TimelineEvent[]
+  similarReferences SimilarReference[] @relation("SourceApplication")
+  referencedBy      SimilarReference[] @relation("MatchedApplication")
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([departmentId, status, createdAt(sort: Desc)])
+  @@index([status, responseDate(sort: Desc)])
+}
+
+model AiAnalysis {
+  id                    String         @id @default(cuid())
+  applicationId         String         @unique
+  application           RtiApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  suggestedDepartmentId String
+  suggestedDepartment   Department     @relation(fields: [suggestedDepartmentId], references: [id], onDelete: Restrict)
+  category              String
+  priority              String         @default("normal")
+  summary               String         @db.Text
+  keywords              String[]       @default([])
+  confidence            Int
+  exemptionFlag         String?
+  isValidRequest        Boolean        @default(true)
+  engine                String
+}
+
+model TimelineEvent {
+  id            String         @id @default(cuid())
+  applicationId String
+  application   RtiApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  seq           Int
+  at            DateTime
+  status        TimelineStatus
+  note          String         @db.Text
+
+  @@unique([applicationId, seq])
+  @@index([applicationId, at, seq])
+}
+
+model SimilarReference {
+  id                   String         @id @default(cuid())
+  sourceApplicationId  String
+  sourceApplication    RtiApplication @relation("SourceApplication", fields: [sourceApplicationId], references: [id], onDelete: Cascade)
+  matchedApplicationId String
+  matchedApplication   RtiApplication @relation("MatchedApplication", fields: [matchedApplicationId], references: [id], onDelete: Restrict)
+  matchedSubject       String
+  matchedDepartmentId  String
+  score                Int
+  rank                 Int
+
+  @@unique([sourceApplicationId, matchedApplicationId])
+  @@index([sourceApplicationId, rank])
+}
+
+model RtiSequence {
+  year      Int @id
+  lastValue Int @default(0)
+}
