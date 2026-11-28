@@ -1,9 +1,9 @@
 # RTI·AI Portal
 
-AI-assisted Right to Information (RTI Act, 2005) portal built with **Next.js 16 (App Router)**, **React 19**, and **Tailwind CSS**. Citizens can submit, track, and search RTI requests; Public Information Officers (PIOs) can review AI-assisted triage insights, edit or regenerate formal response drafts, approve/reject requests, and transfer applications under Section 6(3).
+AI-assisted Right to Information (RTI Act, 2005) portal built with **Next.js 16 (App Router)**, **React 19**, **Tailwind CSS**, **PostgreSQL**, and **Prisma ORM 7**. Citizens can file, track, and search RTI requests; Public Information Officers (PIOs) can review AI-assisted triage insights, edit or regenerate formal response drafts, approve/reject applications, and transfer requests under Section 6(3).
 
-> **Important Notice — Phase 1 Stabilization Status**
-> Phase 1 security and reliability hardening is complete, but the application still relies on single-process JSON file storage ([data/db.json](data/db.json)) and in-memory rate limiting. It is **not approved for multi-instance, serverless, or public production deployment** until Phase 2 (Database & Distributed Infrastructure) is completed.
+> **Database Phase Status — Complete**
+> Runtime persistence has been fully migrated from local JSON storage to **PostgreSQL** via **Prisma ORM 7** (`@prisma/adapter-pg` + bounded `pg.Pool`), hardened with database-level `CHECK` constraints, row-level `FOR UPDATE` workflow locking, atomic year-specific `RtiSequence` allocation, and Stage 6/6.1 regression verification.
 
 ---
 
@@ -11,115 +11,132 @@ AI-assisted Right to Information (RTI Act, 2005) portal built with **Next.js 16 
 
 - **Node.js** `>= 20.9.0` (verified locally on `v24.13.0`)
 - **npm** (`11.6.2` or compatible)
+- **PostgreSQL** `18.x` (verified locally on PostgreSQL `18.6`)
 
 ---
 
-## Installation & Local Setup
+## Database & Application Architecture
 
-1. **Install locked dependencies:**
+### Core Stack
+- **Primary Database**: PostgreSQL (`rti_ai_portal` locally) managed with Prisma ORM `7.10.1` and `@prisma/adapter-pg` (`pg.Pool`).
+- **Schema & Client**: [prisma/schema.prisma](file:///e:/RTI-AI-Portal/prisma/schema.prisma) generates the Node ESM client to `generated/prisma/`; runtime connection settings are configured in [prisma.config.ts](file:///e:/RTI-AI-Portal/prisma.config.ts) and [lib/prisma.js](file:///e:/RTI-AI-Portal/lib/prisma.js).
+- **Entities & Relationships**:
+  - `Department` — 13 statutory public-authority departments (`health`, `works`, `finance`, etc.).
+  - `User` — Citizens and department-assigned officers (`UserRole`), plus non-loginable `u_archive` (`isSystemArchive = true`, `passwordHash = null`). Enforces case-insensitive email uniqueness (`User_email_lower_key`), archive password prohibition, and officer-department invariant (`User_officer_department_chk`).
+  - `RtiApplication` — Owned by `User` (`userId`), assigned to `Department` (`departmentId`), optional `assignedOfficerId`, tracks `fee >= 0`, `dueDate >= createdAt`, and strict status/field invariants (`RtiApplication_status_fields_chk`).
+  - `AiAnalysis` — 1:1 relational triage record per RTI (`confidence` bounded `0..100`, engine `'rules'` or `'claude'`).
+  - `TimelineEvent` — Ordered immutable audit milestones per RTI (`seq >= 0`, unique `(applicationId, seq)`).
+  - `SimilarReference` — Matched historical responded precedent links (`score` bounded `0..100`, `rank >= 0`, non-self-referential `sourceApplicationId <> matchedApplicationId`).
+  - `RtiSequence` — Year-specific atomic sequence counters (`lastValue >= 0`) for collision-free `RTI-YYYY-NNNN` ID allocation.
 
+### Persistence & Request Flow
+
+```text
+Frontend Pages / Client Forms (app/, components/)
+  └─▶ Proxy Auth Guard (proxy.js) & Next.js API Routes (app/api/**)
+        └─▶ Rate Limiting, Payload Validation & Session Resolution
+              (lib/rate-limit.js, lib/validation.js, lib/auth.js, lib/session.js)
+        └─▶ Domain Services & AI Fallback
+              (lib/rti-service.js, lib/ai.js, lib/rti.js, lib/track.js)
+              [Slow AI triage & drafting run strictly outside DB transactions]
+        └─▶ PostgreSQL Repository Layer (lib/pg-repo.js)
+              - createRtiApplicationRecord: validates citizen/dept before bumping RtiSequence
+              - applyOfficerDecisionTx: SELECT ... FOR UPDATE row lock + status invariant checks
+              - findUserByEmail: defensive case-insensitive lookup
+        └─▶ Prisma Client Singleton & Bounded pg.Pool (lib/prisma.js, lib/pg-errors.js)
+              └─▶ PostgreSQL Database (STRICT: fails cleanly on outage; zero JSON fallback)
+```
+
+### Completed Migration History (Stages 1–7)
+1. **Stage 1–2 (Foundation)**: Relational Prisma schema and baseline migration (`20261128182918_init_phase2_postgres`).
+2. **Stage 3 (Data Migration)**: Safe, idempotent JSON-to-PostgreSQL migration CLI (`npm run db:migrate-json`) with `u_archive` sentinel and year-specific `RtiSequence` initialization.
+3. **Stage 4 (Application Integration)**: Replaced JSON runtime persistence across all API routes, SSR pages, and auth/session helpers with `pgRepo` transactional persistence; verified live HTTP write paths.
+4. **Stage 5 (Hardening)**: Added forward-only SQL constraint migration (`20261129004800_stage5_hardening_constraints`), bounded `pg.Pool` management, idle-client error handlers, sanitized DB logging (`lib/pg-errors.js`), officer/role invariants, and concurrency race verification.
+5. **Stage 6 & 6.1 (Audit & Targeted Remediation)**: Comprehensive regression audit followed by targeted fixes for bounded Anthropic timeouts/retries (`BUG-01`), archive RTI ID/department search (`BUG-02`), case-insensitive email lookup (`BUG-03`), and expired/invalid session UI redirects (`BUG-04`).
+6. **Stage 7 (Final Audit & Closure)**: Final non-destructive verification of database integrity, build, tests, legacy JSON retirement, and architecture documentation.
+
+### Legacy `data/db.json` Role
+- [data/db.json](file:///e:/RTI-AI-Portal/data/db.json) is **never read or written during Next.js runtime request handling** (`app/`, `proxy.js`), and there is **no runtime fallback to JSON** when PostgreSQL is unavailable.
+- It is retained solely as the immutable **baseline seed/migration source** for [scripts/migrate-json-to-postgres.mjs](file:///e:/RTI-AI-Portal/scripts/migrate-json-to-postgres.mjs) and disposable test-database seeding.
+- Legacy Phase 1 module [lib/db.js](file:///e:/RTI-AI-Portal/lib/db.js) is retained only for isolated unit tests and is unused by production routes.
+
+---
+
+## Safe Setup & Database Commands
+
+1. **Install dependencies and generate Prisma Client:**
    ```bash
    npm ci
+   npx prisma generate
    ```
 
-2. **Create local environment configuration:**
+2. **Configure environment variables:**
+   Copy [.env.example](file:///e:/RTI-AI-Portal/.env.example) to `.env` or `.env.local` (never commit files containing real secrets or DB credentials).
 
-   Copy `.env.example` to `.env.local` (never commit `.env` or `.env.*` files containing secrets):
-
+3. **Apply committed migrations safely (non-destructive):**
+   > **Warning:** On existing or shared databases, always use `npx prisma migrate deploy` and `npx prisma migrate status`. Do **not** run `migrate reset` or drop tables.
    ```bash
-   cp .env.example .env.local
+   npx prisma migrate status
+   npx prisma migrate deploy
    ```
 
-3. **Run the development server:**
-
+4. **Optional one-time baseline data import (idempotent):**
    ```bash
+   npm run db:migrate-json
+   ```
+
+5. **Run development or production server:**
+   ```bash
+   # Development
    npm run dev
-   ```
 
-   Open [http://localhost:3000](http://localhost:3000) in your browser.
+   # Production build & start (requires DATABASE_URL and JWT_SECRET >= 32 chars)
+   npm run build
+   npm run start
+   ```
 
 ---
 
 ## Environment Variables
 
-| Variable | Required? | Default / Fallback | Purpose |
+| Variable | Required? | Default / Bounds | Purpose |
 |---|---|---|---|
-| `JWT_SECRET` | **Required in production** (`>= 32` chars); optional in dev | Dev fallback only when `NODE_ENV !== 'production'` | HS256 signing & verification key for `rti_session` cookies ([lib/jwt.js](lib/jwt.js)). |
-| `ANTHROPIC_API_KEY` | Optional | Falls back to rule-based triage & templates | Enables Anthropic Claude API calls in [lib/ai.js](lib/ai.js). Whitespace-only values are ignored. |
-| `ANTHROPIC_MODEL` | Optional | `claude-sonnet-5-5` | Claude model identifier passed to the Anthropic Messages API when `ANTHROPIC_API_KEY` is set. |
-| `ENABLE_DEMO_ACCOUNTS` | Optional | Enabled in dev; **disabled in production** | Explicit opt-in (`true`) to enable seeded demo accounts in production for controlled demos only. **Never enable on public production deployments.** |
-| `TRUST_PROXY_HOPS` | Optional | `0` (`X-Forwarded-For` ignored) | Number of trusted reverse proxies in front of Node.js (`0`–`10`). Keep `0` when directly exposed; set e.g. `1` behind a single trusted proxy so rate limiting reads the rightmost proxy-appended IP (`TRUST_PROXY=true` defaults to `1`). |
-
-### Generating a Safe `JWT_SECRET`
-
-Use a cryptographically random value of at least 32 characters (64 hex characters recommended):
-
-```bash
-node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-```
-
-Or with OpenSSL:
-
-```bash
-openssl rand -base64 32
-```
-
-### AI Fallback Behavior (`ANTHROPIC_API_KEY` Absent or Blank)
-
-- When `ANTHROPIC_API_KEY` is unset or whitespace-only, **no Anthropic SDK calls are made**.
-- Triage (`analyzeRTI`) uses deterministic keyword/exemption rules (`ruleBasedAnalyze`) paired with TF-IDF precedent search ([lib/semantic.js](lib/semantic.js)).
-- Officer reply drafting (`generateDraft`) produces a structured RTI Act 2005 letter template with `[Officer: ...]` placeholders and precedent guidance (`templateDraft`).
+| `DATABASE_URL` | **Required** | — | PostgreSQL connection string used by Prisma & `pg.Pool`. |
+| `PG_POOL_MAX` | Optional | `10` (`1`–`50`) | Maximum pooled PostgreSQL connections in [lib/prisma.js](file:///e:/RTI-AI-Portal/lib/prisma.js). |
+| `PG_IDLE_TIMEOUT_MS` | Optional | `30000` (`1000`–`300000`) | Idle connection release timeout (ms). |
+| `PG_CONNECT_TIMEOUT_MS` | Optional | `5000` (`500`–`60000`) | Connection/checkout timeout (ms) so outages fail fast. |
+| `JWT_SECRET` | **Required in prod** (`>= 32` chars) | Dev fallback only outside prod | HS256 signing & verification key for `rti_session` cookies ([lib/jwt.js](file:///e:/RTI-AI-Portal/lib/jwt.js)). |
+| `ANTHROPIC_API_KEY` | Optional | Falls back to rules & templates | Enables Anthropic Messages API calls in [lib/ai.js](file:///e:/RTI-AI-Portal/lib/ai.js). |
+| `ANTHROPIC_MODEL` | Optional | `claude-sonnet-5-5` | Claude model ID used when `ANTHROPIC_API_KEY` is configured. |
+| `ANTHROPIC_TIMEOUT_MS` | Optional | `12000` (`1000`–`30000`) | Bounded external AI request timeout (ms). |
+| `ANTHROPIC_MAX_RETRIES` | Optional | `1` (`0`–`2`) | Conservative SDK retry cap for Anthropic calls. |
+| `ENABLE_DEMO_ACCOUNTS` | Optional | Enabled in dev; **disabled in prod** | Opt-in (`true`) for seeded demo accounts in controlled demos only. |
+| `TRUST_PROXY_HOPS` | Optional | `0` (`X-Forwarded-For` ignored) | Trusted reverse-proxy hop count (`0`–`10`) for IP rate limiting ([lib/rate-limit.js](file:///e:/RTI-AI-Portal/lib/rate-limit.js)). |
 
 ---
 
-## Production Configuration Requirements
-
-When running in production (`NODE_ENV=production` / `npm run build` + `npm run start`):
-
-- `JWT_SECRET` **must** be set and at least **32 characters** long; otherwise authentication proxy guards (`proxy.js`) and session endpoints fail closed (`500`).
-- Session cookies automatically enforce the `Secure` flag in production ([lib/auth.js](lib/auth.js)), so serve production traffic over **HTTPS**.
-- Configure `TRUST_PROXY_HOPS` accurately if running behind Nginx, an ALB, or a CDN; keep `TRUST_PROXY_HOPS=0` when directly exposed.
-- Do **not** deploy publicly with seeded demo accounts enabled, local JSON storage, or single-process rate limiting (see warnings below).
-
----
-
-## Security & Architecture Warnings
-
-- **Seeded Demo Accounts Protection**: Seeded citizen and department PIO demo accounts are enabled in local development (`NODE_ENV !== 'production'`), and **disabled by default in production** across seeding (`lib/db.js`), login (`app/api/auth/login/route.js`), session checks (`lib/auth.js`, `proxy.js`), and UI pages (`app/page.js`, `app/login/page.js`). Reserved demo email addresses are also blocked from registration (`app/api/auth/register/route.js`). Setting `ENABLE_DEMO_ACCOUNTS=true` opts in for controlled private demos only and **must never be enabled on a publicly accessible production deployment**. Legacy demo entries in `data/db.json` remain blocked in production unless opted in.
-- **Current Storage Limitations**: Application data is currently stored in a local JSON file ([data/db.json](data/db.json)) via [lib/db.js](lib/db.js). Mutations use an in-process async mutex (`mutateDB`) and atomic temp-file writes (`writeJsonAtomic`) to prevent partial writes and overlapping updates within a **single Node.js process**, but JSON storage is **not safe for multi-instance or serverless deployments** and is scheduled for replacement in Phase 2 (Database Foundation).
-- **Rate Limiting Limitations & Proxy Trust**: Auth, public search/track/analyze, RTI submission, and officer draft-regeneration endpoints enforce an in-process fixed-window rate limiter ([lib/rate-limit.js](lib/rate-limit.js)) returning HTTP `429` with `Retry-After`. By default (`TRUST_PROXY_HOPS=0`), `X-Forwarded-For` and `X-Real-IP` headers are ignored so clients cannot spoof headers to bypass limits; behind trusted reverse proxies, set `TRUST_PROXY_HOPS` to the exact hop count so the rightmost proxy-appended IP is used. Authenticated RTI/AI routes also key on `user:<id>` and login adds per-account throttling. Active buckets are never cleared under capacity pressure (`MAX_BUCKETS = 5000`; expired entries prune first, then new unseen keys fail closed). Because state lives in process memory, it protects a **single Node.js process only**; a distributed store (such as Redis) or upstream edge/WAF rate limiting is required before multi-instance or serverless production deployment.
-- **Local Fonts**: [app/layout.js](app/layout.js) loads [app/fonts/GeistVF.woff](app/fonts/GeistVF.woff) via `next/font/local` with system-font fallbacks, so builds and runtime require no external font network access.
-
----
-
-## Commands
+## Verification & Testing Commands
 
 ```bash
-# Start development server
-npm run dev
+# 1. Validate Prisma schema and migration status
+npx prisma validate
+npx prisma migrate status
 
-# Run unit tests (Node.js built-in test runner)
+# 2. Run offline unit & mocked security/regression suite (skips live PG tests)
 node --test tests/*.test.mjs
 
-# Create production build
+# 3. Run full suite including isolated disposable-DB PostgreSQL & HTTP integration tests
+# PowerShell:
+$env:PG_LIVE_TEST='1'; node --test tests/*.test.mjs
+# Bash:
+PG_LIVE_TEST=1 node --test tests/*.test.mjs
+
+# 4. Production build
 npm run build
-
-# Start production server (requires NODE_ENV=production & JWT_SECRET >= 32 chars)
-npm run start
-
-# Migrate existing data/db.json records into PostgreSQL (explicit Stage 3 operation)
-npm run db:migrate-json
 ```
 
----
-
-## Stage 3 — JSON-to-PostgreSQL Data Migration
-
-The repository includes an explicit, non-destructive migration command (`npm run db:migrate-json`) backed by [lib/json-migration.js](lib/json-migration.js) and [scripts/migrate-json-to-postgres.mjs](scripts/migrate-json-to-postgres.mjs).
-
-- **Scope boundary**: Running `npm run db:migrate-json` transfers data from `data/db.json` into the PostgreSQL `rti_ai_portal` database without switching live Next.js runtime persistence (application routes continue reading/writing `data/db.json` until Stage 4). It never runs automatically at startup or during `npm run dev`.
-- **Prerequisites**: PostgreSQL running locally, `DATABASE_URL` configured in `.env`, `npx prisma migrate status` up to date, and `npx prisma generate` run.
-- **Safety & Idempotency**: Computes and verifies SHA-256 hashes of `data/db.json` before and after migration (read-only on source JSON). Runs inside a single `prisma.$transaction`: missing rows are inserted, exact matching rows are skipped cleanly, and any conflicting existing destination row aborts the transaction cleanly without overwriting or deleting data.
-- **Archive Sentinel (`u_archive`)**: Archived applications referencing `userId: "u_archive"` are linked to a dedicated non-loginable sentinel account (`isSystemArchive: true`, `passwordHash: null`) rejected by both login authentication and JWT session resolution ([lib/session.js](lib/session.js)).
-- **Year-Specific Sequences**: `RtiSequence` is initialized from the highest existing numeric RTI suffix per year (e.g., `2025 -> 15`, `2026 -> 17`) and never lowered if a higher sequence already exists.
-- **Post-Migration Validation & Failures**: Verifies table counts, preserved IDs, password hashes, FK integrity, timeline `seq` ordering, similarity scores, and sequences automatically; failures report the stage and exit non-zero without printing credentials.
+### Testing Notes & Known Operational Scope
+- **Safe DB Testing**: Live database tests automatically provision temporary databases (`rti_ai_portal_*_test_<pid>`) and drop them in `finally`, leaving `rti_ai_portal` untouched.
+- **External AI Calls**: Without `ANTHROPIC_API_KEY`, AI provider behavior is verified using mocked Anthropic clients and deterministic rule/template fallback tests.
+- **Rate Limiter Scope**: [lib/rate-limit.js](file:///e:/RTI-AI-Portal/lib/rate-limit.js) remains an in-process memory limiter (`MAX_BUCKETS = 5000`); multi-instance scaling should add a shared store (e.g., Redis) or edge/WAF rate limiting.
+- **Fonts**: [app/layout.js](file:///e:/RTI-AI-Portal/app/layout.js) bundles local `GeistVF.woff` / `GeistMonoVF.woff` fonts for offline-safe builds.
