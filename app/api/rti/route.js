@@ -5,6 +5,7 @@ import { analyzeRTI, generateDraft } from '@/lib/ai';
 import { findSimilar, toSimilar, citizenView } from '@/lib/rti';
 import { resolveRtiDeadline } from '@/lib/rti-deadline';
 import { getDepartment } from '@/lib/departments';
+import { readJsonObject, validateCreateRtiPayload } from '@/lib/validation';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,10 +24,13 @@ export async function POST(req) {
   const user = await getSession();
   if (!user || user.role !== 'citizen') return NextResponse.json({ error: 'Only citizens can file RTI applications.' }, { status: 403 });
 
-  const { subject, description, bpl, urgent } = await req.json();
-  if ((subject || '').trim().length < 8) return NextResponse.json({ error: 'Subject must be at least 8 characters.' }, { status: 400 });
-  if ((description || '').trim().length < 30) return NextResponse.json({ error: 'Please describe the information you need (30+ characters).' }, { status: 400 });
+  const parsed = await readJsonObject(req);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
 
+  const validated = validateCreateRtiPayload(parsed.data);
+  if (!validated.ok) return NextResponse.json({ error: validated.error }, { status: 400 });
+
+  const { subject, description, bpl, urgent } = validated.data;
   const db = getDB();
 
   // 1. AI categorisation
@@ -54,11 +58,11 @@ export async function POST(req) {
     userId: user.id,
     applicantName: user.name,
     applicantEmail: user.email,
-    subject: subject.trim(),
-    description: description.trim(),
-    bpl: !!bpl,
+    subject,
+    description,
+    bpl: bpl === true,
     urgent: isUrgent,
-    fee: bpl ? 0 : 10,
+    fee: bpl === true ? 0 : 10,
     createdAt,
     dueDate,
     status: 'under_review',

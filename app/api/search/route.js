@@ -1,11 +1,15 @@
 import { NextResponse } from 'next/server';
 import { getDB } from '@/lib/db';
 import { findSimilar } from '@/lib/rti';
+import { validateSearchQuery } from '@/lib/validation';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req) {
-  const q = (new URL(req.url).searchParams.get('q') || '').trim();
+  const validated = validateSearchQuery(new URL(req.url).searchParams.get('q') ?? '');
+  if (!validated.ok) return NextResponse.json({ error: validated.error }, { status: 400 });
+
+  const { q } = validated.data;
   const db = getDB();
   const shape = (r, score) => ({
     id: r.id, subject: r.subject, departmentId: r.departmentId,

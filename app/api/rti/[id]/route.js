@@ -3,7 +3,8 @@ import { getDB, saveDB } from '@/lib/db';
 import { getSession } from '@/lib/auth';
 import { generateDraft } from '@/lib/ai';
 import { findSimilar, toSimilar, citizenView } from '@/lib/rti';
-import { getDepartment, DEPARTMENTS } from '@/lib/departments';
+import { getDepartment } from '@/lib/departments';
+import { readJsonObject, validateOfficerPatchPayload } from '@/lib/validation';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,17 +23,23 @@ export async function PATCH(req, { params }) {
   const user = await getSession();
   if (!user || user.role !== 'officer') return NextResponse.json({ error: 'Officers only.' }, { status: 403 });
 
+  const parsed = await readJsonObject(req);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+
   const db = getDB();
   const r = db.records.find((x) => x.id === params.id);
   if (!r || !canAccess(r, user)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (r.status !== 'under_review') return NextResponse.json({ error: 'This application is already closed.' }, { status: 400 });
 
-  const body = await req.json();
+  const validated = validateOfficerPatchPayload(parsed.data, r.departmentId);
+  if (!validated.ok) return NextResponse.json({ error: validated.error }, { status: 400 });
+
+  const body = validated.data;
   let message = 'Saved';
 
   switch (body.action) {
     case 'save_draft':
-      r.draft = body.draft || '';
+      r.draft = body.draft;
       message = 'Draft saved';
       break;
 
@@ -45,7 +52,6 @@ export async function PATCH(req, { params }) {
     }
 
     case 'approve':
-      if ((body.finalResponse || '').trim().length < 20) return NextResponse.json({ error: 'Response is too short.' }, { status: 400 });
       r.draft = body.finalResponse;
       r.finalResponse = body.finalResponse;
       r.status = 'responded';
@@ -56,7 +62,6 @@ export async function PATCH(req, { params }) {
       break;
 
     case 'reject':
-      if ((body.reason || '').trim().length < 10) return NextResponse.json({ error: 'Please give a reason (10+ characters).' }, { status: 400 });
       r.status = 'rejected';
       r.rejectionReason = body.reason;
       r.finalResponse = body.reason;
@@ -66,17 +71,12 @@ export async function PATCH(req, { params }) {
       break;
 
     case 'transfer': {
-      if (!DEPARTMENTS.some((d) => d.id === body.departmentId) || body.departmentId === r.departmentId)
-        return NextResponse.json({ error: 'Choose a different valid department.' }, { status: 400 });
       const from = getDepartment(r.departmentId).name;
       r.departmentId = body.departmentId;
       r.timeline.push(ev('under_review', `Transferred from ${from} to ${getDepartment(body.departmentId).name} under Section 6(3)`));
       message = 'Transferred under Section 6(3)';
       break;
     }
-
-    default:
-      return NextResponse.json({ error: 'Unknown action' }, { status: 400 });
   }
 
   saveDB(db);
