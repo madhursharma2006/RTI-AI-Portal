@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getDB } from '@/lib/db';
 import { getDepartment } from '@/lib/departments';
+import { sanitizePublicTimeline } from '@/lib/track';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,6 +18,6 @@ export async function GET(req) {
     dueDate: r.dueDate,
     responseDate: r.responseDate || null,
     urgent: r.urgent,
-    timeline: r.timeline,
+    timeline: sanitizePublicTimeline(r.timeline),
   });
 }
