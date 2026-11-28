@@ -6,6 +6,7 @@ import { isReservedDemoEmail } from '@/lib/demo';
 import { ARCHIVE_USER_EMAIL } from '@/lib/json-migration';
 import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { readJsonObject, validateRegisterPayload } from '@/lib/validation';
+import { isUniqueViolation, logSanitizedDbError } from '@/lib/pg-errors';
 
 export async function POST(req) {
   const limited = enforceRateLimit(req, RATE_LIMITS.register);
@@ -34,9 +35,10 @@ export async function POST(req) {
     await createSession(user);
     return NextResponse.json({ user: safeUser(user) });
   } catch (err) {
-    if (err?.code === 'P2002') {
+    if (isUniqueViolation(err)) {
       return NextResponse.json({ error: 'Email already registered.' }, { status: 409 });
     }
+    logSanitizedDbError('auth-register', err);
     return NextResponse.json({ error: 'Unable to complete registration right now.' }, { status: 500 });
   }
 }

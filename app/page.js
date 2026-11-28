@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { FilePlus2, Search, Brain, ShieldCheck, Clock, Sparkles, Route, FileText, ArrowRight, Mic, BarChart3, Languages, CheckCircle2, User, Landmark, Bell } from 'lucide-react';
 import { pgRepo } from '@/lib/pg-repo';
 import { isDemoModeEnabled } from '@/lib/demo';
+import { logSanitizedDbError } from '@/lib/pg-errors';
 import Reveal from '@/components/Reveal';
 import Counter from '@/components/Counter';
 import RotatingWord from '@/components/RotatingWord';
@@ -11,10 +12,17 @@ import FAQ from '@/components/FAQ';
 export const dynamic = 'force-dynamic';
 
 export default async function Home() {
-  const [s, departments] = await Promise.all([
-    pgRepo.getPortalStats(),
-    pgRepo.listDepartments(),
-  ]);
+  let s;
+  let departments;
+  try {
+    [s, departments] = await Promise.all([
+      pgRepo.getPortalStats(),
+      pgRepo.listDepartments(),
+    ]);
+  } catch (err) {
+    logSanitizedDbError('home-ssr', err);
+    throw new Error('Portal data is temporarily unavailable.');
+  }
   const demoEnabled = isDemoModeEnabled();
   const stats = [
     { n: s.total, suf: '+', l: 'RTI Applications' },

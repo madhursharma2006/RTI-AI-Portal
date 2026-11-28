@@ -3,6 +3,7 @@ import { pgRepo } from '@/lib/pg-repo';
 import { getDepartment } from '@/lib/departments';
 import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { sanitizePublicTimeline } from '@/lib/track';
+import { logSanitizedDbError } from '@/lib/pg-errors';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,7 +32,8 @@ export async function GET(req) {
         }))
       ),
     });
-  } catch {
+  } catch (err) {
+    logSanitizedDbError('track', err);
     return NextResponse.json({ error: 'Unable to look up application right now.' }, { status: 500 });
   }
 }

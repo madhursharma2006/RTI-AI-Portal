@@ -5,6 +5,7 @@ import { citizenView } from '@/lib/rti';
 import { canOfficerOrOwnerAccess, RtiRouteError, updateOfficerRti } from '@/lib/rti-service';
 import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { readJsonObject } from '@/lib/validation';
+import { logSanitizedDbError } from '@/lib/pg-errors';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,7 +19,8 @@ export async function GET(_req, { params }) {
       return NextResponse.json({ error: 'Not found' }, { status: 404 });
     }
     return NextResponse.json({ record: user.role === 'officer' ? r : citizenView(r), role: user.role });
-  } catch {
+  } catch (err) {
+    logSanitizedDbError('rti-detail', err);
     return NextResponse.json({ error: 'Unable to load application.' }, { status: 500 });
   }
 }
@@ -53,6 +55,7 @@ export async function PATCH(req, { params }) {
     if (err instanceof RtiRouteError) {
       return NextResponse.json({ error: err.message }, { status: err.status });
     }
+    logSanitizedDbError('rti-patch', err);
     return NextResponse.json({ error: 'Unable to update application right now.' }, { status: 500 });
   }
 }

@@ -2,9 +2,10 @@ import { NextResponse } from 'next/server';
 import { pgRepo } from '@/lib/pg-repo';
 import { getSession } from '@/lib/auth';
 import { citizenView } from '@/lib/rti';
-import { createRtiApplication } from '@/lib/rti-service';
+import { createRtiApplication, RtiRouteError } from '@/lib/rti-service';
 import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { readJsonObject, validateCreateRtiPayload } from '@/lib/validation';
+import { logSanitizedDbError } from '@/lib/pg-errors';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +15,8 @@ export async function GET() {
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     const records = await pgRepo.listRtiApplicationsForUser(user);
     return NextResponse.json({ records });
-  } catch {
+  } catch (err) {
+    logSanitizedDbError('rti-list', err);
     return NextResponse.json({ error: 'Unable to load RTI applications.' }, { status: 500 });
   }
 }
@@ -50,7 +52,11 @@ export async function POST(req) {
       confidence: analysis.confidence,
       engine: analysis.engine,
     });
-  } catch {
+  } catch (err) {
+    if (err instanceof RtiRouteError || (Number.isInteger(err?.status) && err.status >= 400 && err.status < 500)) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    logSanitizedDbError('rti-create', err);
     return NextResponse.json({ error: 'Unable to submit RTI application right now.' }, { status: 500 });
   }
 }

@@ -3,6 +3,7 @@ import { pgRepo } from '@/lib/pg-repo';
 import { findSimilarRecords } from '@/lib/rti';
 import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { validateSearchQuery } from '@/lib/validation';
+import { logSanitizedDbError } from '@/lib/pg-errors';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,7 +32,8 @@ export async function GET(req) {
     const corpus = await pgRepo.findRespondedPrecedents();
     const hits = findSimilarRecords(corpus, q, null, 10);
     return NextResponse.json({ results: hits.map((h) => shape(h.record, Math.round(h.score * 100))) });
-  } catch {
+  } catch (err) {
+    logSanitizedDbError('search', err);
     return NextResponse.json({ error: 'Unable to search archive right now.' }, { status: 500 });
   }
 }

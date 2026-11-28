@@ -4,6 +4,7 @@ import { createSession } from '@/lib/auth';
 import { authenticateUser } from '@/lib/session';
 import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { readJsonObject, validateLoginPayload } from '@/lib/validation';
+import { logSanitizedDbError } from '@/lib/pg-errors';
 
 export async function POST(req) {
   const limited = enforceRateLimit(req, RATE_LIMITS.login);
@@ -27,7 +28,8 @@ export async function POST(req) {
     }
     await createSession(user);
     return NextResponse.json({ user: safeUser(user) });
-  } catch {
+  } catch (err) {
+    logSanitizedDbError('auth-login', err);
     return NextResponse.json({ error: 'Unable to process login right now.' }, { status: 500 });
   }
 }

@@ -5,6 +5,7 @@ import { findSimilarRecords, toSimilar } from '@/lib/rti';
 import { getDepartment } from '@/lib/departments';
 import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { readJsonObject, validateAnalyzePayload } from '@/lib/validation';
+import { logSanitizedDbError } from '@/lib/pg-errors';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,7 +40,8 @@ export async function POST(req) {
       priority: a.priority,
       similar: toSimilar(hits),
     });
-  } catch {
+  } catch (err) {
+    logSanitizedDbError('analyze', err);
     return NextResponse.json({ error: 'Unable to analyze request right now.' }, { status: 500 });
   }
 }
