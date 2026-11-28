@@ -19,6 +19,7 @@ import StatusBadge from '@/components/StatusBadge';
 import Counter from '@/components/Counter';
 import { getDepartment } from '@/lib/departments';
 import { fetchJson } from '@/lib/client-fetch';
+import { buildLoginRedirectUrl } from '@/lib/redirect';
 import { fmtDate, daysLeft } from '@/lib/utils';
 import { useLanguage } from '@/components/LanguageProvider';
 
@@ -55,6 +56,11 @@ export default function Dashboard() {
       fetchJson('/api/auth/me'),
       fetchJson('/api/rti'),
     ]);
+
+    if (listOut.status === 401 || meOut.status === 401 || (meOut.ok && !meOut.data?.user)) {
+      window.location.replace(buildLoginRedirectUrl('/dashboard'));
+      return;
+    }
 
     if (!meOut.ok || !listOut.ok) {
       setError(listOut.error || meOut.error || 'Unable to load dashboard data.');

@@ -7,10 +7,12 @@ import StatusBadge from '@/components/StatusBadge';
 import Timeline from '@/components/Timeline';
 import { DEPARTMENTS, getDepartment } from '@/lib/departments';
 import { fetchJson } from '@/lib/client-fetch';
+import { buildLoginRedirectUrl } from '@/lib/redirect';
 import { fmtDate, daysLeft } from '@/lib/utils';
 
 export default function Application() {
   const { id } = useParams();
+  const safeNextPath = `/application/${encodeURIComponent(Array.isArray(id) ? id[0] : id || '')}`;
   const [rec, setRec] = useState(null);
   const [role, setRole] = useState('');
   const [draft, setDraft] = useState('');
@@ -25,8 +27,12 @@ export default function Application() {
   const load = async () => {
     setLoadError('');
     const out = await fetchJson(`/api/rti/${id}`);
+    if (out.status === 401) {
+      window.location.replace(buildLoginRedirectUrl(safeNextPath));
+      return;
+    }
     if (!out.ok) {
-      if (out.status === 404 || out.status === 401 || out.status === 403) {
+      if (out.status === 404 || out.status === 403) {
         setNotFound(true);
       } else {
         setLoadError(out.error);
@@ -52,7 +58,20 @@ export default function Application() {
       body: JSON.stringify({ action, ...extra }),
     });
     setBusy('');
-    if (!out.ok) return setMsg({ ok: false, t: out.error });
+    if (out.status === 401) {
+      window.location.replace(buildLoginRedirectUrl(safeNextPath));
+      return;
+    }
+    if (!out.ok) {
+      if (out.status === 403) {
+        const meOut = await fetchJson('/api/auth/me');
+        if (meOut.status === 401 || (meOut.ok && !meOut.data?.user)) {
+          window.location.replace(buildLoginRedirectUrl(safeNextPath));
+          return;
+        }
+      }
+      return setMsg({ ok: false, t: out.error });
+    }
     setMsg({ ok: true, t: out.data?.message || 'Saved' });
     if (action === 'transfer') return (window.location.href = '/dashboard');
     if (out.data?.record) {

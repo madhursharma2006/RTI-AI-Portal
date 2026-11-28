@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { pgRepo } from '@/lib/pg-repo';
-import { findSimilarRecords } from '@/lib/rti';
+import { searchArchiveRecords } from '@/lib/rti';
 import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { validateSearchQuery } from '@/lib/validation';
 import { logSanitizedDbError } from '@/lib/pg-errors';
@@ -30,7 +30,7 @@ export async function GET(req) {
       return NextResponse.json({ results: latest.map((r) => shape(r, null)) });
     }
     const corpus = await pgRepo.findRespondedPrecedents();
-    const hits = findSimilarRecords(corpus, q, null, 10);
+    const hits = searchArchiveRecords(corpus, q, 10);
     return NextResponse.json({ results: hits.map((h) => shape(h.record, Math.round(h.score * 100))) });
   } catch (err) {
     logSanitizedDbError('search', err);
