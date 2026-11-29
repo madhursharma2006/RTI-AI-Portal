@@ -14,10 +14,20 @@ export async function POST(req) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const limited = enforceRateLimit(req, RATE_LIMITS.generalWrite, { scopeKey: `user:${user.id}` });
+    const limited = enforceRateLimit(req, RATE_LIMITS.documentUpload, { scopeKey: `user:${user.id}` });
     if (limited) return limited;
 
-    const formData = await req.formData();
+    const declaredLen = Number(req.headers.get('content-length'));
+    if (Number.isFinite(declaredLen) && declaredLen > MAX_FILE_SIZE + 1024 * 1024) {
+      return NextResponse.json({ error: 'Upload payload exceeds maximum 5 MB limit.' }, { status: 413 });
+    }
+
+    let formData;
+    try {
+      formData = await req.formData();
+    } catch {
+      return NextResponse.json({ error: 'Invalid multipart form upload.' }, { status: 400 });
+    }
     const applicationId = formData.get('applicationId');
     const file = formData.get('file');
 
@@ -43,12 +53,20 @@ export async function POST(req) {
       return NextResponse.json({ error: 'Invalid file type. Only PDF, JPEG, and PNG are allowed.' }, { status: 400 });
     }
 
+    if (file.size === 0) {
+      return NextResponse.json({ error: 'File cannot be empty.' }, { status: 400 });
+    }
+
     if (file.size > MAX_FILE_SIZE) {
       return NextResponse.json({ error: 'File size exceeds maximum 5 MB limit.' }, { status: 400 });
     }
 
     const arrayBuffer = await file.arrayBuffer();
     const fileBuffer = Buffer.from(arrayBuffer);
+
+    if (fileBuffer.length > MAX_FILE_SIZE) {
+      return NextResponse.json({ error: 'File size exceeds maximum 5 MB limit.' }, { status: 400 });
+    }
 
     const doc = await saveSupportingDocument({
       applicationId: app.id,
@@ -69,7 +87,13 @@ export async function POST(req) {
       },
     });
   } catch (err) {
-    if (err.message && (err.message.includes('Maximum') || err.message.includes('Unsupported') || err.message.includes('exceeds'))) {
+    if (
+      err.message &&
+      (err.message.includes('Maximum') ||
+        err.message.includes('Unsupported') ||
+        err.message.includes('exceeds') ||
+        err.message.includes('empty'))
+    ) {
       return NextResponse.json({ error: err.message }, { status: 400 });
     }
     logSanitizedDbError('documents-upload', err);

@@ -35,6 +35,7 @@ export default function Navbar() {
     { href: '/track', label: t('track') },
     { href: '/archive', label: t('archive') },
     { href: '/dashboard', label: t('dashboard') },
+    ...(user?.role === 'citizen' ? [{ href: '/appeals', label: 'Appeals' }] : []),
   ];
 
   useEffect(() => {

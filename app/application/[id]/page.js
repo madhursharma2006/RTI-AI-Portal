@@ -55,7 +55,7 @@ export default function Application() {
 
   const load = async () => {
     setLoadError('');
-    const out = await fetchJson(`/api/rti/${id}`);
+    const out = await fetchJson(`/api/rti/${encodeURIComponent(id)}`);
     if (out.status === 401) {
       window.location.replace(buildLoginRedirectUrl(safeNextPath));
       return;
@@ -81,7 +81,7 @@ export default function Application() {
   const act = async (action, extra = {}) => {
     setBusy(action);
     setMsg(null);
-    const out = await fetchJson(`/api/rti/${id}`, {
+    const out = await fetchJson(`/api/rti/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action, ...extra }),
@@ -220,10 +220,44 @@ export default function Application() {
               <h2 className="font-bold">{rec.status === 'responded' ? '✅ Official response' : '❌ Application rejected'}</h2>
               <p className="mt-1 text-xs text-slate-500">Issued on {fmtDate(rec.responseDate)}</p>
               <pre className="mt-4 whitespace-pre-wrap rounded-xl bg-slate-50 p-4 font-sans text-sm leading-relaxed">{rec.finalResponse}</pre>
-              <p className="mt-3 text-xs text-slate-500">Not satisfied? You can file a first appeal under Section 19(1) within 30 days.</p>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
+                <p className="text-xs text-slate-500">
+                  {rec.firstAppeal
+                    ? `First Appeal (${rec.firstAppeal.id}) has been filed for this application.`
+                    : 'Not satisfied? You can file a first appeal under Section 19(1) within 30 days.'}
+                </p>
+                {rec.firstAppeal ? (
+                  <Link href={`/appeals/${rec.firstAppeal.id}`} className="btn-ghost !py-1.5 text-xs font-semibold text-indigo-700">
+                    View First Appeal →
+                  </Link>
+                ) : (
+                  <Link href={`/application/${rec.id}/appeal`} className="btn-primary !py-1.5 text-xs">
+                    File First Appeal →
+                  </Link>
+                )}
+              </div>
             </section>
           )}
-          {!isOfficer && open && <section className="card p-6 text-sm text-slate-600">⏳ Your application is being reviewed by the Public Information Officer. You’ll see the response here once approved.</section>}
+          {!isOfficer && open && (
+            <section className="card p-6 text-sm text-slate-600 space-y-3">
+              <p>⏳ Your application is being reviewed by the Public Information Officer. You’ll see the response here once approved.</p>
+              {rec.firstAppeal ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-indigo-50 p-3 text-xs text-indigo-900">
+                  <span>First Appeal ({rec.firstAppeal.id}) is currently active.</span>
+                  <Link href={`/appeals/${rec.firstAppeal.id}`} className="font-semibold text-indigo-700 hover:underline">
+                    View Appeal →
+                  </Link>
+                </div>
+              ) : left < 0 ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
+                  <span>Statutory response deadline has passed. You may file a First Appeal for deemed refusal under Section 19(1).</span>
+                  <Link href={`/application/${rec.id}/appeal`} className="btn-danger !py-1.5 !bg-rose-600 !text-white text-xs shrink-0">
+                    File First Appeal →
+                  </Link>
+                </div>
+              ) : null}
+            </section>
+          )}
 
           {/* OFFICER: draft editor */}
           {isOfficer && (
@@ -239,13 +273,13 @@ export default function Application() {
                   <div className="mt-4 flex flex-wrap gap-2">
                     <button className="btn-ghost" disabled={!!busy} onClick={() => act('save_draft', { draft })}><Save size={16} /> Save draft</button>
                     <button className="btn-green" disabled={!!busy} onClick={() => act('approve', { finalResponse: draft })}><Send size={16} /> {busy === 'approve' ? 'Sending…' : 'Approve & send'}</button>
-                    <button className="btn-danger" onClick={() => setShowReject(!showReject)}><XCircle size={16} /> Reject</button>
+                    <button className="btn-danger" disabled={!!busy} onClick={() => setShowReject(!showReject)}><XCircle size={16} /> Reject</button>
                   </div>
                   {showReject && (
                     <div className="mt-4 space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-4">
                       <label className="label">Reason for rejection (cite section, e.g. 8(1)(j))</label>
                       <textarea className="input" value={reason} onChange={(e) => setReason(e.target.value)} />
-                      <button className="btn-danger !bg-rose-600 !text-white" onClick={() => act('reject', { reason })}>Confirm rejection</button>
+                      <button className="btn-danger !bg-rose-600 !text-white" disabled={!!busy} onClick={() => act('reject', { reason })}>{busy === 'reject' ? 'Rejecting…' : 'Confirm rejection'}</button>
                     </div>
                   )}
                   <div className="mt-5 flex flex-wrap items-center gap-2 border-t pt-4">

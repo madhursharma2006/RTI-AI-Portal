@@ -26,6 +26,7 @@ export default function FileAppealPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [app, setApp] = useState(null);
+  const [role, setRole] = useState('');
   const [grounds, setGrounds] = useState(APPEAL_GROUNDS[0].id);
   const [description, setDescription] = useState('');
   const [reliefSought, setReliefSought] = useState('');
@@ -35,9 +36,9 @@ export default function FileAppealPage() {
       setLoading(true);
       setError('');
       try {
-        const res = await fetchJson(`/api/rti/${id}`);
+        const res = await fetchJson(`/api/rti/${encodeURIComponent(id)}`);
         if (res.status === 401) {
-          window.location.replace(buildLoginRedirectUrl(`/application/${id}/appeal`));
+          window.location.replace(buildLoginRedirectUrl(`/application/${encodeURIComponent(id)}/appeal`));
           return;
         }
         if (!res.ok) {
@@ -45,7 +46,12 @@ export default function FileAppealPage() {
           return;
         }
         const record = res.data?.record;
+        if (!record) {
+          setError('Application not found.');
+          return;
+        }
         setApp(record);
+        setRole(res.data?.role || '');
 
         // Pre-select appropriate grounds based on status
         if (record.status === 'rejected') {
@@ -136,6 +142,31 @@ export default function FileAppealPage() {
               Back to RTI
             </Link>
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  const isEligibleStatus =
+    app &&
+    (app.status === 'responded' ||
+      app.status === 'rejected' ||
+      (app.status === 'under_review' && new Date(app.dueDate).getTime() < Date.now()));
+
+  if (app && (role === 'officer' || !isEligibleStatus)) {
+    return (
+      <div className="mx-auto max-w-lg px-4 py-16 text-center">
+        <div className="card p-8">
+          <AlertTriangle size={36} className="mx-auto text-amber-500" />
+          <h2 className="mt-4 text-xl font-bold">Not Eligible for First Appeal</h2>
+          <p className="mt-2 text-sm text-slate-500">
+            {role === 'officer'
+              ? 'Only the citizen applicant who filed this RTI application can submit a First Appeal.'
+              : 'A First Appeal under Section 19(1) can only be filed after an official decision (responded/rejected) or if the 30-day statutory deadline has expired without a response.'}
+          </p>
+          <Link href={`/application/${app.id}`} className="btn mt-6 bg-indigo-600 text-white inline-flex items-center gap-2">
+            <ArrowLeft size={16} /> Back to Application
+          </Link>
         </div>
       </div>
     );

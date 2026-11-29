@@ -1,8 +1,11 @@
 // Run from inside your rti-ai-portal folder:
 //   node setup.js                    (uses rti-bundle.txt)
 //   node setup.js rti-upgrade.txt    (uses the given bundle)
-const fs = require('fs');
-const path = require('path');
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const name = process.argv[2] || 'rti-bundle.txt';
 const bundle = path.join(__dirname, name);

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { getNotifications, getUnreadCount, markRead, markAllRead } from '@/lib/notifications';
 import { readJsonObject } from '@/lib/validation';
+import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { logSanitizedDbError } from '@/lib/pg-errors';
 
 export const dynamic = 'force-dynamic';
@@ -29,6 +30,9 @@ export async function PATCH(req) {
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const limited = enforceRateLimit(req, RATE_LIMITS.generalWrite, { scopeKey: `user:${user.id}` });
+    if (limited) return limited;
 
     const parsed = await readJsonObject(req);
     if (!parsed.ok) {

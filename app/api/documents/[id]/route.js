@@ -34,11 +34,16 @@ export async function GET(req, context) {
       headers: {
         'Content-Type': doc.mimeType || 'application/octet-stream',
         'Content-Disposition': `inline; filename="${encodeURIComponent(doc.fileName)}"`,
-        'Content-Length': String(doc.fileSize),
+        'Content-Length': String(fileBuffer.length),
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
         'Cache-Control': 'private, no-cache, no-store, must-revalidate',
       },
     });
   } catch (err) {
+    if (err?.code === 'ENOENT') {
+      return NextResponse.json({ error: 'Document file not found.' }, { status: 404 });
+    }
     logSanitizedDbError('document-get', err);
     return NextResponse.json({ error: 'Unable to retrieve document.' }, { status: 500 });
   }

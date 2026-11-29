@@ -4,7 +4,7 @@ import { pgRepo } from '@/lib/pg-repo';
 import { checkAppealEligibility } from '@/lib/appeals';
 import { readJsonObject, validateCreateAppealPayload } from '@/lib/validation';
 import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
-import { logSanitizedDbError } from '@/lib/pg-errors';
+import { isUniqueViolation, logSanitizedDbError } from '@/lib/pg-errors';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,6 +51,13 @@ export async function POST(req) {
       return NextResponse.json({ error: 'RTI application not found.' }, { status: 404 });
     }
 
+    if (app.userId !== user.id) {
+      return NextResponse.json(
+        { error: 'Only the citizen who filed this RTI application can file a First Appeal.' },
+        { status: 403 }
+      );
+    }
+
     // Check eligibility
     const eligibility = checkAppealEligibility(app, user);
     if (!eligibility.eligible) {
@@ -67,6 +74,12 @@ export async function POST(req) {
 
     return NextResponse.json({ appeal });
   } catch (err) {
+    if (isUniqueViolation(err)) {
+      return NextResponse.json(
+        { error: 'A First Appeal has already been filed for this RTI application.' },
+        { status: 409 }
+      );
+    }
     logSanitizedDbError('appeal-create', err);
     return NextResponse.json({ error: 'Unable to file First Appeal right now.' }, { status: 500 });
   }

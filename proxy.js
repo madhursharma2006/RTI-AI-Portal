@@ -50,5 +50,5 @@ export async function proxy(req) {
 }
 
 export const config = {
-  matcher: ['/dashboard/:path*', '/submit/:path*', '/application/:path*'],
+  matcher: ['/dashboard/:path*', '/submit/:path*', '/application/:path*', '/appeals/:path*', '/notifications/:path*', '/profile/:path*'],
 };

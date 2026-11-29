@@ -31,9 +31,9 @@ export default function AppealDetailPage() {
       setLoading(true);
       setError('');
       try {
-        const res = await fetchJson(`/api/appeals/${id}`);
+        const res = await fetchJson(`/api/appeals/${encodeURIComponent(id)}`);
         if (res.status === 401) {
-          window.location.replace(buildLoginRedirectUrl(`/appeals/${id}`));
+          window.location.replace(buildLoginRedirectUrl(`/appeals/${encodeURIComponent(id)}`));
           return;
         }
         if (!res.ok) {
