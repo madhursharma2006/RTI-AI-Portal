@@ -2,6 +2,7 @@
 'use client';
 
 import { createContext, useContext, useEffect, useState } from 'react';
+import { usePathname } from 'next/navigation';
 
 const translations = {
   en: {
@@ -677,7 +678,9 @@ const languages = [
 const LanguageContext = createContext(null);
 
 export function LanguageProvider({ children }) {
+  const pathname = usePathname();
   const [language, setLanguage] = useState('en');
+  const [authUserId, setAuthUserId] = useState(null);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -687,39 +690,77 @@ export function LanguageProvider({ children }) {
       setLanguage(savedLanguage);
     }
 
-    // Check user preference from /api/auth/me and sync if available
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
     fetch('/api/auth/me')
-      .then((res) => res.json())
+      .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        const pref = data?.user?.languagePreference;
+        if (!active) return;
+        const user = data?.user || null;
+        if (!user) {
+          setAuthUserId(null);
+          try {
+            localStorage.removeItem('rti-language-user');
+          } catch {}
+          return;
+        }
+
+        setAuthUserId(user.id);
+        const pref = user.languagePreference;
+        let prevUserId = null;
+        let savedLang = null;
+        try {
+          prevUserId = localStorage.getItem('rti-language-user');
+          savedLang = localStorage.getItem('rti-language');
+        } catch {}
+
         if (pref && translations[pref]) {
-          if (!savedLanguage) {
+          // If this is a new login or account switch on this browser, prefer the
+          // authenticated user's DB preference over any previous local preference.
+          if (prevUserId !== user.id || !savedLang) {
             setLanguage(pref);
-            localStorage.setItem('rti-language', pref);
+            try {
+              localStorage.setItem('rti-language', pref);
+              localStorage.setItem('rti-language-user', user.id);
+            } catch {}
           }
+        } else {
+          try {
+            localStorage.setItem('rti-language-user', user.id);
+          } catch {}
         }
       })
       .catch(() => {});
 
-    setMounted(true);
-  }, []);
+    return () => {
+      active = false;
+    };
+  }, [pathname]);
 
   useEffect(() => {
     document.documentElement.lang = language;
   }, [language]);
 
-  const changeLanguage = (code) => {
+  const changeLanguage = (code, { skipRemoteSync = false } = {}) => {
     if (!translations[code]) return;
 
     setLanguage(code);
-    localStorage.setItem('rti-language', code);
+    try {
+      localStorage.setItem('rti-language', code);
+    } catch {}
 
-    // Sync preference to user profile in PostgreSQL if authenticated
-    fetch('/api/profile', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ languagePreference: code }),
-    }).catch(() => {});
+    // Only sync preference to PostgreSQL when authenticated and not already saved
+    if (authUserId && !skipRemoteSync) {
+      fetch('/api/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ languagePreference: code }),
+      }).catch(() => {});
+    }
   };
 
   const t = (key) => {

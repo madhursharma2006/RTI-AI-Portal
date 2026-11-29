@@ -13,7 +13,8 @@ import {
   Search,
   RefreshCw,
   ArrowUpDown,
-  Bell
+  Bell,
+  Scale
 } from 'lucide-react';
 
 import StatusBadge from '@/components/StatusBadge';
@@ -210,22 +211,31 @@ export default function Dashboard() {
           </div>
 
           {!isOfficer && (
-            <Link
-              href="/submit"
-              className="btn bg-white text-indigo-700 hover:bg-indigo-50"
-            >
-              <FilePlus2 size={16} />
-              {t('newRTI')}
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href="/appeals"
+                className="btn border border-white/30 bg-white/10 text-white hover:bg-white/20"
+              >
+                <Scale size={16} />
+                First Appeals
+              </Link>
+              <Link
+                href="/submit"
+                className="btn bg-white text-indigo-700 hover:bg-indigo-50"
+              >
+                <FilePlus2 size={16} />
+                {t('newRTI')}
+              </Link>
+            </div>
           )}
         </div>
       </div>
 
       {/* Unread Notifications Alert */}
       {unreadCount > 0 && (
-        <div className="flex items-center justify-between rounded-2xl border border-indigo-200 bg-indigo-50/80 p-4 text-sm text-indigo-950 shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/80 p-4 text-sm text-indigo-950 shadow-sm">
           <div className="flex items-center gap-3">
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-indigo-600 text-white">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-indigo-600 text-white">
               <Bell size={18} />
             </span>
             <div>
@@ -235,7 +245,7 @@ export default function Dashboard() {
           </div>
           <Link
             href="/notifications"
-            className="btn btn-ghost bg-white text-xs font-semibold text-indigo-700 hover:bg-indigo-100 shadow-sm"
+            className="btn btn-ghost self-start sm:self-auto bg-white text-xs font-semibold text-indigo-700 hover:bg-indigo-100 shadow-sm shrink-0"
           >
             View Notifications
           </Link>

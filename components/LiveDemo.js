@@ -57,13 +57,31 @@ export default function LiveDemo() {
           <div className={`space-y-4 transition ${loading ? 'opacity-50' : ''}`}>
             <div className="flex items-center gap-3">
               <span className="grid h-12 w-12 place-items-center rounded-2xl bg-white text-2xl shadow">{res.department.emoji}</span>
-              <div><p className="text-xs text-slate-500">Routed to</p><p className="font-bold">{res.department.name}</p></div>
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-indigo-700">Primary recommendation</p>
+                <p className="font-bold text-slate-900">{res.department.name}</p>
+              </div>
             </div>
             <div>
               <div className="mb-1 flex justify-between text-xs"><span className="flex items-center gap-1"><Brain size={13} /> Confidence</span><b>{res.confidence}%</b></div>
               <div className="h-2.5 overflow-hidden rounded-full bg-white"><div className="animate-grow h-full rounded-full bg-gradient-to-r from-orange-500 via-indigo-500 to-green-500" style={{ width: `${res.confidence}%` }} /></div>
             </div>
+            {res.explanation && <p className="rounded-xl bg-white/80 p-3 text-xs leading-relaxed text-slate-600">{res.explanation}</p>}
             {res.keywords?.length > 0 && <div className="flex flex-wrap gap-1.5">{res.keywords.map((k) => <span key={k} className="rounded-full bg-white px-2.5 py-0.5 text-xs font-medium text-indigo-700 shadow-sm">{k}</span>)}</div>}
+            {Array.isArray(res.alternatives) && res.alternatives.length > 0 && (
+              <div>
+                <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Alternative departments</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {res.alternatives.map((alt) => (
+                    <span key={alt.id} className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] text-slate-700 shadow-sm">
+                      <span>{alt.emoji}</span>
+                      <span className="font-medium">{alt.name}</span>
+                      <span className="text-slate-400">({alt.confidence}%)</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
             {res.exemptionFlag && <p className="flex gap-2 rounded-xl bg-amber-100 p-3 text-xs text-amber-800"><ShieldAlert size={15} className="shrink-0" /> {res.exemptionFlag}</p>}
             <div>
               <p className="mb-1.5 flex items-center gap-1 text-xs font-semibold text-slate-600"><Search size={13} /> Similar past RTIs</p>

@@ -102,6 +102,10 @@ export default function Navbar() {
 
       if (!response.ok) throw new Error('Logout failed');
 
+      try {
+        localStorage.removeItem('rti-language-user');
+      } catch {}
+
       window.location.href = '/';
     } catch (error) {
       console.error('Logout error:', error);
@@ -135,7 +139,7 @@ export default function Navbar() {
   );
 
   return (
-    <header className="sticky top-0 z-50">
+    <header className="no-print sticky top-0 z-50">
 
       <div className="h-1 bg-gradient-to-r from-orange-500 via-white to-green-600" />
 

@@ -91,9 +91,9 @@ export default function ProfilePage() {
       setUser(res.data?.user);
       setSuccess('Profile updated successfully.');
 
-      // Update active language provider if changed
+      // Update active language provider without triggering a duplicate PATCH
       if (prefLang !== language) {
-        changeLanguage(prefLang);
+        changeLanguage(prefLang, { skipRemoteSync: true });
       }
     } catch {
       setError('Failed to update profile. Please try again.');

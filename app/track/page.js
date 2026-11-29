@@ -33,7 +33,7 @@ export default function Track() {
       <div className="card p-8 text-center">
         <h1 className="text-2xl font-extrabold">Track your RTI</h1>
         <p className="text-sm text-slate-500">Enter your application ID (e.g. RTI-2025-0001)</p>
-        <form onSubmit={go} className="mt-5 flex gap-2">
+        <form onSubmit={go} className="mt-5 flex flex-col gap-2 sm:flex-row">
           <input className="input" value={id} onChange={(e) => setId(e.target.value)} placeholder="RTI-2025-0001" required />
           <button className="btn-primary" disabled={loading}><Search size={16} /> {loading ? '…' : 'Track'}</button>
         </form>

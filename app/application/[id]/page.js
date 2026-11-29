@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { Sparkles, Save, RefreshCw, Send, XCircle, Shuffle, AlertTriangle, History, Brain, ArrowLeft, Paperclip, FileText, Download, Upload } from 'lucide-react';
+import { Sparkles, Save, RefreshCw, Send, XCircle, Shuffle, AlertTriangle, History, Brain, ArrowLeft, Paperclip, FileText, Download, Upload, Printer, Scale } from 'lucide-react';
 import StatusBadge from '@/components/StatusBadge';
 import Timeline from '@/components/Timeline';
 import { DEPARTMENTS, getDepartment } from '@/lib/departments';
@@ -118,20 +118,54 @@ export default function Application() {
   const open = rec.status === 'under_review';
   const dept = getDepartment(rec.departmentId);
   const left = daysLeft(rec.dueDate);
+  const hasOfficialDecision = rec.status === 'responded' || rec.status === 'rejected';
 
   return (
     <div className="animate-fade-up space-y-6">
-      <Link href="/dashboard" className="inline-flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-indigo-600"><ArrowLeft size={14} /> Back to dashboard</Link>
+      <div className="no-print flex flex-wrap items-center justify-between gap-3">
+        <Link href="/dashboard" className="inline-flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-indigo-600"><ArrowLeft size={14} /> Back to dashboard</Link>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={`/api/pdf/application/${encodeURIComponent(rec.id)}`}
+            download
+            className="btn-ghost !py-1.5 !px-3 text-xs"
+          >
+            <Download size={14} /> Application PDF
+          </a>
+          {hasOfficialDecision && (
+            <a
+              href={`/api/pdf/response/${encodeURIComponent(rec.id)}`}
+              download
+              className="btn-ghost !py-1.5 !px-3 text-xs text-indigo-700 border-indigo-200 hover:bg-indigo-50"
+            >
+              <Download size={14} /> Response PDF
+            </a>
+          )}
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="btn-ghost !py-1.5 !px-3 text-xs"
+          >
+            <Printer size={14} /> Print
+          </button>
+        </div>
+      </div>
 
       <div className="card flex flex-wrap items-start justify-between gap-4 p-6">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <p className="text-xs font-bold text-indigo-600">{rec.id}</p>
-          <h1 className="text-2xl font-extrabold">{rec.subject}</h1>
+          <h1 className="text-xl sm:text-2xl font-extrabold break-words">{rec.subject}</h1>
           <p className="mt-1 text-sm text-slate-500">{dept.emoji} {dept.name} • Filed {fmtDate(rec.createdAt)}{isOfficer && ` • By ${rec.applicantName}`}</p>
         </div>
-        <div className="text-right">
+        <div className="text-left sm:text-right shrink-0">
           <StatusBadge status={rec.status} />
           {open && <p className={`mt-2 text-sm font-semibold ${left < 0 ? 'text-rose-600' : 'text-slate-500'}`}>{left < 0 ? `${-left} days overdue` : `${left} days left`}</p>}
+          {rec.firstAppeal && (
+            <Link href={`/appeals/${rec.firstAppeal.id}`} className="no-print mt-2 inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:underline">
+              <Scale size={12} /> Appeal: {rec.firstAppeal.id}
+            </Link>
+          )}
         </div>
       </div>
 
@@ -184,7 +218,7 @@ export default function Application() {
                       href={`/api/documents/${doc.id}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="btn-ghost !py-1 !px-2.5 inline-flex items-center gap-1 text-xs text-indigo-600 font-semibold"
+                      className="no-print btn-ghost !py-1 !px-2.5 inline-flex items-center gap-1 text-xs text-indigo-600 font-semibold shrink-0"
                     >
                       <Download size={13} /> View
                     </a>
@@ -198,7 +232,7 @@ export default function Application() {
             )}
 
             {(!isOfficer || role === 'citizen') && open && (rec.documents?.length || 0) < 3 && (
-              <div className="mt-4 border-t pt-3">
+              <div className="no-print mt-4 border-t pt-3">
                 <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 px-3.5 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100/50">
                   <Upload size={13} />
                   <span>{uploadingDoc ? 'Uploading document...' : 'Attach additional document'}</span>
@@ -220,7 +254,7 @@ export default function Application() {
               <h2 className="font-bold">{rec.status === 'responded' ? '✅ Official response' : '❌ Application rejected'}</h2>
               <p className="mt-1 text-xs text-slate-500">Issued on {fmtDate(rec.responseDate)}</p>
               <pre className="mt-4 whitespace-pre-wrap rounded-xl bg-slate-50 p-4 font-sans text-sm leading-relaxed">{rec.finalResponse}</pre>
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
+              <div className="no-print mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
                 <p className="text-xs text-slate-500">
                   {rec.firstAppeal
                     ? `First Appeal (${rec.firstAppeal.id}) has been filed for this application.`
@@ -264,11 +298,11 @@ export default function Application() {
             <section className="card p-6">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h2 className="flex items-center gap-2 font-bold"><Sparkles size={18} className="text-violet-600" /> {open ? 'AI-generated draft response' : 'Final response'}</h2>
-                {open && <button className="btn-ghost !py-1.5 text-xs" disabled={!!busy} onClick={() => act('regenerate')}><RefreshCw size={14} className={busy === 'regenerate' ? 'animate-spin' : ''} /> Regenerate</button>}
+                {open && <button className="no-print btn-ghost !py-1.5 text-xs" disabled={!!busy} onClick={() => act('regenerate')}><RefreshCw size={14} className={busy === 'regenerate' ? 'animate-spin' : ''} /> Regenerate</button>}
               </div>
               <textarea className="input min-h-[360px] font-mono text-[13px] leading-relaxed" value={draft} onChange={(e) => setDraft(e.target.value)} readOnly={!open} />
               {open && (
-                <>
+                <div className="no-print">
                   <p className="mt-2 text-xs text-amber-600">⚠ Review carefully. Replace every [Officer: …] placeholder and delete precedent notes before approving.</p>
                   <div className="mt-4 flex flex-wrap gap-2">
                     <button className="btn-ghost" disabled={!!busy} onClick={() => act('save_draft', { draft })}><Save size={16} /> Save draft</button>
@@ -285,13 +319,13 @@ export default function Application() {
                   <div className="mt-5 flex flex-wrap items-center gap-2 border-t pt-4">
                     <Shuffle size={16} className="text-slate-500" />
                     <span className="text-sm text-slate-600">Wrong department? Transfer (Sec 6(3)):</span>
-                    <select className="input !w-auto" value={transferTo} onChange={(e) => setTransferTo(e.target.value)}>
+                    <select className="input !w-auto max-w-full" disabled={!!busy} value={transferTo} onChange={(e) => setTransferTo(e.target.value)}>
                       <option value="">Select…</option>
                       {DEPARTMENTS.filter((d) => d.id !== rec.departmentId).map((d) => <option key={d.id} value={d.id}>{d.emoji} {d.name}</option>)}
                     </select>
-                    <button className="btn-ghost !py-2" disabled={!transferTo || !!busy} onClick={() => act('transfer', { departmentId: transferTo })}>Transfer</button>
+                    <button className="btn-ghost !py-2" disabled={!transferTo || !!busy} onClick={() => act('transfer', { departmentId: transferTo })}>{busy === 'transfer' ? 'Transferring…' : 'Transfer'}</button>
                   </div>
-                </>
+                </div>
               )}
             </section>
           )}

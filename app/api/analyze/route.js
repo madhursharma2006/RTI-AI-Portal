@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { pgRepo } from '@/lib/pg-repo';
-import { ruleBasedAnalyze } from '@/lib/ai';
+import { analyzeDepartmentRecommendations } from '@/lib/ai';
 import { findSimilarRecords, toSimilar } from '@/lib/rti';
 import { getDepartment } from '@/lib/departments';
 import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
@@ -23,7 +23,7 @@ export async function POST(req) {
 
   try {
     const { text } = validated.data;
-    const a = ruleBasedAnalyze({ subject: text.slice(0, 120), description: text });
+    const a = analyzeDepartmentRecommendations({ subject: text.slice(0, 120), description: text });
     const [precedents, dept] = await Promise.all([
       pgRepo.findRespondedPrecedents(),
       pgRepo.getDepartmentById(a.departmentId),
@@ -35,6 +35,8 @@ export async function POST(req) {
       ready: true,
       department: { id: d.id, name: d.name, emoji: d.emoji },
       confidence: a.confidence,
+      explanation: a.explanation,
+      alternatives: a.alternatives,
       keywords: a.keywords,
       exemptionFlag: a.exemptionFlag,
       priority: a.priority,

@@ -20,7 +20,7 @@ export default function RootLayout({ children }) {
   return (
     <html lang="en">
       <body className={appFont.className}>
-        <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+        <div className="no-print pointer-events-none fixed inset-0 -z-10 overflow-hidden">
           <div className="bg-grid absolute inset-0" />
           <div className="animate-blob absolute -left-32 -top-32 h-[30rem] w-[30rem] rounded-full bg-indigo-300/40 blur-3xl" />
           <div className="animate-blob absolute right-0 top-40 h-[28rem] w-[28rem] rounded-full bg-orange-200/50 blur-3xl" style={{ animationDelay: '-4s' }} />
@@ -32,7 +32,7 @@ export default function RootLayout({ children }) {
     {children}
   </main>
 </LanguageProvider>
-        <footer className="mt-10 border-t bg-white/60 backdrop-blur">
+        <footer className="no-print mt-10 border-t bg-white/60 backdrop-blur">
           <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 text-sm text-slate-500 md:grid-cols-3">
             <div>
               <p className="flex items-center gap-2 text-lg font-extrabold text-slate-800"><span className="grid h-8 w-8 place-items-center rounded-lg bg-gradient-to-br from-indigo-600 to-violet-600 text-white"><Scale size={16} /></span>RTI·AI</p>

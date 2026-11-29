@@ -32,7 +32,7 @@ export default function Archive() {
       <div className="card p-8 text-center">
         <h1 className="text-2xl font-extrabold">Public RTI Archive</h1>
         <p className="text-sm text-slate-500">Semantic search across previously answered RTI requests — search by meaning, not just keywords.</p>
-        <form onSubmit={(e) => { e.preventDefault(); run(q); }} className="mt-5 flex gap-2">
+        <form onSubmit={(e) => { e.preventDefault(); run(q); }} className="mt-5 flex flex-col gap-2 sm:flex-row">
           <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. hospital medicine stock, damaged roads, pension list…" />
           <button className="btn-primary" disabled={loading}><Search size={16} /> Search</button>
         </form>

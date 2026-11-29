@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Send, Brain, Search, CheckCircle2, Info, Mic, Sparkles, ShieldAlert, Lightbulb, Paperclip, X, FileText } from 'lucide-react';
+import { Send, Brain, Search, CheckCircle2, Info, Mic, Sparkles, ShieldAlert, Lightbulb, Paperclip, X, FileText, Wand2, Undo2, AlertTriangle } from 'lucide-react';
 import { getDepartment } from '@/lib/departments';
 import { fetchJson } from '@/lib/client-fetch';
 import { fmtDate } from '@/lib/utils';
@@ -34,6 +34,10 @@ export default function SubmitForm() {
   const [preview, setPreview] = useState(null);
   const [pLoading, setPLoading] = useState(false);
   const [listening, setListening] = useState(false);
+  const [assistLoading, setAssistLoading] = useState(false);
+  const [assistError, setAssistError] = useState('');
+  const [assistResult, setAssistResult] = useState(null);
+  const [prevDescription, setPrevDescription] = useState(null);
 
   // live AI preview while typing
   useEffect(() => {
@@ -101,6 +105,44 @@ export default function SubmitForm() {
     setAttachments((prev) => prev.filter((_, i) => i !== index));
   };
 
+  const requestWritingAssist = async () => {
+    const trimmed = f.description.trim();
+    if (trimmed.length < 15) {
+      setAssistError('Please enter at least 15 characters in your request before using the writing assistant.');
+      return;
+    }
+    setAssistLoading(true);
+    setAssistError('');
+    const out = await fetchJson('/api/ai/writing-assistant', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ subject: f.subject, text: trimmed }),
+    });
+    setAssistLoading(false);
+    if (!out.ok) {
+      setAssistError(out.error || 'Unable to generate wording suggestions right now.');
+      return;
+    }
+    if (!out.data?.improvedText) {
+      setAssistError('Unexpected response from writing assistant.');
+      return;
+    }
+    setAssistResult(out.data);
+  };
+
+  const applySuggestion = () => {
+    if (!assistResult?.improvedText) return;
+    setPrevDescription(f.description);
+    setF((prev) => ({ ...prev, description: assistResult.improvedText }));
+    setAssistResult(null);
+  };
+
+  const undoSuggestion = () => {
+    if (prevDescription === null) return;
+    setF((prev) => ({ ...prev, description: prevDescription }));
+    setPrevDescription(null);
+  };
+
   const submit = async (e) => {
     e.preventDefault();
     setLoading(true);
@@ -119,6 +161,9 @@ export default function SubmitForm() {
       return setErr('Unexpected response from the server.');
     }
 
+    const uploadedDocs = [];
+    const failedDocs = [];
+
     if (attachments.length > 0) {
       setUploadingDocs(true);
       for (const file of attachments) {
@@ -126,40 +171,75 @@ export default function SubmitForm() {
           const fd = new FormData();
           fd.append('applicationId', out.data.record.id);
           fd.append('file', file);
-          await fetch('/api/documents/upload', {
+          const upRes = await fetch('/api/documents/upload', {
             method: 'POST',
             body: fd,
           });
-        } catch (uploadErr) {
-          console.error('Document upload error:', uploadErr);
+          const upData = await upRes.json().catch(() => null);
+          if (!upRes.ok) {
+            failedDocs.push({
+              name: file.name,
+              error: upData?.error || `Upload failed (HTTP ${upRes.status}).`,
+            });
+          } else {
+            uploadedDocs.push(file.name);
+          }
+        } catch {
+          failedDocs.push({
+            name: file.name,
+            error: 'Network error while uploading file.',
+          });
         }
       }
       setUploadingDocs(false);
     }
 
     setLoading(false);
-    setRes(out.data);
+    setRes({ ...out.data, uploadedDocs, failedDocs });
   };
 
   if (res) {
     const dept = getDepartment(res.record.departmentId);
+    const hasFailedDocs = Array.isArray(res.failedDocs) && res.failedDocs.length > 0;
+    const uploadedCount = Array.isArray(res.uploadedDocs) ? res.uploadedDocs.length : 0;
+
     return (
       <div className="mx-auto max-w-2xl animate-fade-up">
         <Confetti />
-        <div className="card glow-ring p-8 text-center">
+        <div className="card glow-ring p-6 sm:p-8 text-center">
           <CheckCircle2 className="mx-auto text-emerald-500" size={60} />
           <h1 className="mt-3 text-2xl font-extrabold">Application submitted!</h1>
           <p className="text-slate-500">Save your tracking ID</p>
-          <p className="gradient-text mx-auto mt-3 w-fit rounded-xl bg-indigo-50 px-6 py-3 text-3xl font-extrabold tracking-wider">{res.record.id}</p>
+          <p className="gradient-text mx-auto mt-3 w-fit rounded-xl bg-indigo-50 px-6 py-3 text-2xl sm:text-3xl font-extrabold tracking-wider">{res.record.id}</p>
 
           <div className="mt-6 space-y-3 rounded-2xl bg-slate-50 p-5 text-left text-sm">
-            <p className="flex items-center gap-2"><Brain size={16} className="text-indigo-600" /> AI routed your request to <b>{dept.emoji} {dept.name}</b> ({res.confidence}% confidence)</p>
-            <p className="flex items-center gap-2"><Search size={16} className="text-indigo-600" /> {res.similarCount} similar past RTI record(s) found for the officer</p>
-            <p className="flex items-center gap-2"><Info size={16} className="text-indigo-600" /> Reply due by <b>{fmtDate(res.record.dueDate)}</b> • Fee: ₹{res.record.fee}</p>
+            <p className="flex items-center gap-2"><Brain size={16} className="text-indigo-600 shrink-0" /> AI routed your request to <b>{dept.emoji} {dept.name}</b> ({res.confidence}% confidence)</p>
+            <p className="flex items-center gap-2"><Search size={16} className="text-indigo-600 shrink-0" /> {res.similarCount} similar past RTI record(s) found for the officer</p>
+            <p className="flex items-center gap-2"><Info size={16} className="text-indigo-600 shrink-0" /> Reply due by <b>{fmtDate(res.record.dueDate)}</b> • Fee: ₹{res.record.fee}</p>
+            {uploadedCount > 0 && (
+              <p className="flex items-center gap-2 text-emerald-700"><Paperclip size={16} className="shrink-0" /> {uploadedCount} supporting document(s) attached successfully.</p>
+            )}
           </div>
 
-          <div className="mt-6 flex justify-center gap-3">
-            <Link href={`/application/${res.record.id}`} className="btn-primary">View application</Link>
+          {hasFailedDocs && (
+            <div className="mt-4 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-left text-xs text-amber-950 space-y-2">
+              <p className="font-bold flex items-center gap-2 text-amber-900">
+                <AlertTriangle size={16} className="text-amber-600 shrink-0" />
+                Application {res.record.id} was created, but {res.failedDocs.length} supporting document(s) failed to upload
+              </p>
+              <p className="text-amber-800">
+                Do not re-submit this RTI form (your application is already recorded). Open your application page below to retry attaching the remaining document(s):
+              </p>
+              <ul className="list-disc pl-5 space-y-1 text-amber-900">
+                {res.failedDocs.map((fd, idx) => (
+                  <li key={idx}><b>{fd.name}:</b> {fd.error}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <Link href={`/application/${res.record.id}`} className="btn-primary">{hasFailedDocs ? 'View application & retry upload' : 'View application'}</Link>
             <Link href="/dashboard" className="btn-ghost">Dashboard</Link>
           </div>
         </div>
@@ -183,17 +263,67 @@ export default function SubmitForm() {
           <input className="input" required value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} placeholder="e.g. Status of repair work on city bypass road" />
         </div>
         <div>
-          <div className="flex items-center justify-between">
-            <label className="label">Information requested</label>
-            <button type="button" onClick={startVoice} className={`mb-1.5 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${listening ? 'animate-pulse-ring bg-rose-500 text-white' : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'}`}>
-              <Mic size={13} /> {listening ? 'Listening…' : 'Speak'}
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="rti-description" className="label !mb-1">Information requested</label>
+            <div className="mb-1.5 flex flex-wrap items-center gap-2">
+              {prevDescription !== null && (
+                <button type="button" onClick={undoSuggestion} className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-200">
+                  <Undo2 size={12} /> Undo AI edit
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={requestWritingAssist}
+                disabled={assistLoading || loading || len < 15}
+                title={len < 15 ? 'Enter at least 15 characters first' : 'Get AI clarity and structure suggestions'}
+                className="inline-flex items-center gap-1.5 rounded-full bg-violet-50 px-3 py-1 text-xs font-semibold text-violet-700 transition hover:bg-violet-100 disabled:opacity-50"
+              >
+                <Wand2 size={13} /> {assistLoading ? 'Improving…' : 'Improve wording'}
+              </button>
+              <button type="button" onClick={startVoice} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${listening ? 'animate-pulse-ring bg-rose-500 text-white' : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'}`}>
+                <Mic size={13} /> {listening ? 'Listening…' : 'Speak'}
+              </button>
+            </div>
           </div>
-          <textarea className="input min-h-[180px]" required value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} placeholder="Describe exactly what records, documents or data you need, and the period they relate to…" />
+          <textarea id="rti-description" className="input min-h-[180px]" required value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} placeholder="Describe exactly what records, documents or data you need, and the period they relate to…" />
           <div className="mt-2 flex items-center gap-3">
             <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100"><div className={`h-full rounded-full transition-all duration-500 ${pct >= 100 ? 'bg-emerald-500' : 'bg-gradient-to-r from-orange-500 to-indigo-500'}`} style={{ width: `${pct}%` }} /></div>
             <span className="text-xs text-slate-400">{len} chars {pct >= 100 ? '✓' : '(min 30)'}</span>
           </div>
+
+          {assistError && (
+            <p className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{assistError}</p>
+          )}
+
+          {assistResult && (
+            <div className="mt-3 space-y-3 rounded-2xl border border-violet-200 bg-violet-50/70 p-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-violet-900 flex items-center gap-1.5">
+                  <Sparkles size={14} className="text-violet-600" /> AI Writing Assistant Suggestion
+                </span>
+                <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-semibold uppercase text-violet-700">
+                  {assistResult.engine === 'claude' ? 'Claude AI' : 'Structured Template'}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-600">
+                Review carefully and fill any bracketed placeholders. Your original text stays unchanged until you click &ldquo;Use this wording&rdquo;.
+              </p>
+              <pre className="whitespace-pre-wrap rounded-xl border border-violet-100 bg-white p-3 font-sans text-xs leading-relaxed text-slate-800">{assistResult.improvedText}</pre>
+              {Array.isArray(assistResult.suggestions) && assistResult.suggestions.length > 0 && (
+                <ul className="list-disc pl-5 space-y-1 text-slate-700">
+                  {assistResult.suggestions.map((tip, i) => <li key={i}>{tip}</li>)}
+                </ul>
+              )}
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button type="button" onClick={applySuggestion} className="btn-primary !py-1.5 !px-3.5 text-xs">
+                  Use this wording
+                </button>
+                <button type="button" onClick={() => setAssistResult(null)} className="btn-ghost !py-1.5 !px-3.5 text-xs">
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
         </div>
         <label className="flex items-center gap-3 text-sm"><input type="checkbox" className="h-4 w-4 accent-indigo-600" checked={f.bpl} onChange={(e) => setF({ ...f, bpl: e.target.checked })} /> I belong to a Below Poverty Line (BPL) family — fee exempted</label>
         <label className="flex items-center gap-3 text-sm"><input type="checkbox" className="h-4 w-4 accent-rose-600" checked={f.urgent} onChange={(e) => setF({ ...f, urgent: e.target.checked })} /> Concerns the life or liberty of a person (reply within 48 hours)</label>
@@ -259,12 +389,32 @@ export default function SubmitForm() {
             <div className={`mt-3 space-y-3 transition ${pLoading ? 'opacity-50' : ''}`}>
               <div className="flex items-center gap-3 rounded-xl bg-indigo-50 p-3">
                 <span className="text-2xl">{dept.emoji}</span>
-                <div><p className="text-xs text-slate-500">Likely department</p><p className="text-sm font-bold">{dept.name}</p></div>
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-indigo-700">Primary recommendation</p>
+                  <p className="text-sm font-bold text-slate-900">{dept.name}</p>
+                </div>
               </div>
               <div>
                 <div className="mb-1 flex justify-between text-xs"><span>Confidence</span><b>{preview.confidence}%</b></div>
                 <div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="animate-grow h-full rounded-full bg-gradient-to-r from-orange-500 to-green-600" style={{ width: `${preview.confidence}%` }} /></div>
               </div>
+              {preview.explanation && (
+                <p className="rounded-xl bg-slate-50 p-2.5 text-xs leading-relaxed text-slate-600">{preview.explanation}</p>
+              )}
+              {Array.isArray(preview.alternatives) && preview.alternatives.length > 0 && (
+                <div>
+                  <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Alternative departments</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {preview.alternatives.map((alt) => (
+                      <span key={alt.id} className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] text-slate-700">
+                        <span>{alt.emoji}</span>
+                        <span className="font-medium">{alt.name}</span>
+                        <span className="text-slate-400">({alt.confidence}%)</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
               {preview.exemptionFlag && <p className="flex gap-2 rounded-xl bg-amber-50 p-3 text-xs text-amber-800"><ShieldAlert size={15} className="shrink-0" /> May be partly exempt: {preview.exemptionFlag}</p>}
               <p className="text-xs font-semibold text-slate-600">{preview.similar?.length || 0} similar past RTI(s) found</p>
             </div>

@@ -44,10 +44,12 @@ export default function NotificationsPage() {
   const [filter, setFilter] = useState('all'); // 'all' | 'unread'
   const [markingId, setMarkingId] = useState(null);
   const [markingAll, setMarkingAll] = useState(false);
+  const [actionError, setActionError] = useState('');
 
   async function loadNotifications() {
     setLoading(true);
     setError('');
+    setActionError('');
     try {
       const res = await fetchJson('/api/notifications');
       if (res.status === 401) {
@@ -74,6 +76,7 @@ export default function NotificationsPage() {
   async function handleMarkRead(id) {
     try {
       setMarkingId(id);
+      setActionError('');
       const res = await fetchJson('/api/notifications', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -83,10 +86,14 @@ export default function NotificationsPage() {
         setNotifications((prev) =>
           prev.map((n) => (n.id === id ? { ...n, read: true } : n))
         );
-        setUnreadCount((c) => Math.max(0, c - 1));
+        setUnreadCount((c) =>
+          typeof res.data?.unreadCount === 'number' ? res.data.unreadCount : Math.max(0, c - 1)
+        );
+      } else {
+        setActionError(res.error || 'Could not mark notification as read.');
       }
-    } catch (e) {
-      console.error('Mark read error:', e);
+    } catch {
+      setActionError('Network error while updating notification.');
     } finally {
       setMarkingId(null);
     }
@@ -95,6 +102,7 @@ export default function NotificationsPage() {
   async function handleMarkAllRead() {
     try {
       setMarkingAll(true);
+      setActionError('');
       const res = await fetchJson('/api/notifications', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -102,10 +110,12 @@ export default function NotificationsPage() {
       });
       if (res.ok) {
         setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-        setUnreadCount(0);
+        setUnreadCount(typeof res.data?.unreadCount === 'number' ? res.data.unreadCount : 0);
+      } else {
+        setActionError(res.error || 'Could not mark notifications as read.');
       }
-    } catch (e) {
-      console.error('Mark all read error:', e);
+    } catch {
+      setActionError('Network error while updating notifications.');
     } finally {
       setMarkingAll(false);
     }
@@ -183,6 +193,11 @@ export default function NotificationsPage() {
       </div>
 
       {/* Filter Tabs */}
+      {actionError && (
+        <p className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-700">
+          {actionError}
+        </p>
+      )}
       <div className="mb-6 flex gap-2 border-b border-slate-200 pb-3">
         <button
           onClick={() => setFilter('all')}
