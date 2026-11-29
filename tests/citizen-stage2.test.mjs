@@ -250,6 +250,14 @@ test(
       const healthOfficerCookie = `rti_session=${await signToken(healthOfficer)}`;
       const worksOfficerCookie = `rti_session=${await signToken(worksOfficer)}`;
 
+      // 0. Health check endpoint
+      const healthRes = await fetch(`${base}/api/health`);
+      assert.equal(healthRes.status, 200);
+      const healthData = await healthRes.json();
+      assert.equal(healthData.status, 'ok');
+      assert.equal(healthData.database, 'connected');
+      assert.equal(healthData.aiConfigured, false);
+
       // 1. Analyze endpoint returns explanation + alternatives
       const analyzeRes = await fetch(`${base}/api/analyze`, {
         method: 'POST',
