@@ -37,13 +37,14 @@ export async function POST(req) {
     const validated = validateCreateRtiPayload(parsed.data);
     if (!validated.ok) return NextResponse.json({ error: validated.error }, { status: 400 });
 
-    const { subject, description, bpl, urgent } = validated.data;
+    const { subject, description, bpl, urgent, departmentId } = validated.data;
     const { rti, similarCount, analysis } = await createRtiApplication({
       user,
       subject,
       description,
       bpl,
       urgent,
+      departmentId,
     });
 
     return NextResponse.json({
