@@ -1,9 +1,14 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Send, Brain, Search, CheckCircle2, Info, Mic, Sparkles, ShieldAlert, Lightbulb, Paperclip, X, FileText, Wand2, Undo2, AlertTriangle } from 'lucide-react';
 import { getDepartment } from '@/lib/departments';
 import { fetchJson } from '@/lib/client-fetch';
+import { parseUploadHttpResponse, validateSelectedDocumentFiles } from '@/lib/document-validation';
+import {
+  appendSpeechTranscript,
+  startSpeechRecognitionSession,
+} from '@/lib/voice';
 import { fmtDate } from '@/lib/utils';
 
 const EXAMPLES = [
@@ -30,14 +35,28 @@ export default function SubmitForm() {
   const [loading, setLoading] = useState(false);
   const [uploadingDocs, setUploadingDocs] = useState(false);
   const [err, setErr] = useState('');
+  const [docErr, setDocErr] = useState('');
   const [res, setRes] = useState(null);
   const [preview, setPreview] = useState(null);
   const [pLoading, setPLoading] = useState(false);
   const [listening, setListening] = useState(false);
+  const [voiceErr, setVoiceErr] = useState('');
+  const [interimVoice, setInterimVoice] = useState('');
   const [assistLoading, setAssistLoading] = useState(false);
   const [assistError, setAssistError] = useState('');
   const [assistResult, setAssistResult] = useState(null);
   const [prevDescription, setPrevDescription] = useState(null);
+  const voiceSessionRef = useRef(null);
+  const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (voiceSessionRef.current) {
+        voiceSessionRef.current.abort();
+        voiceSessionRef.current = null;
+      }
+    };
+  }, []);
 
   // live AI preview while typing
   useEffect(() => {
@@ -63,46 +82,70 @@ export default function SubmitForm() {
     };
   }, [f.subject, f.description]);
 
-  const startVoice = () => {
-    const SR = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
-    if (!SR) return setErr('Voice input is not supported in this browser. Please use Google Chrome.');
-    setErr('');
-    const rec = new SR();
-    rec.lang = 'en-IN';
-    rec.onresult = (e) => setF((p) => ({ ...p, description: `${p.description} ${e.results[0][0].transcript}`.trim() }));
-    rec.onend = () => setListening(false);
-    rec.onerror = () => setListening(false);
+  const stopVoice = () => {
+    const session = voiceSessionRef.current;
+    voiceSessionRef.current = null;
+    setListening(false);
+    setInterimVoice('');
+    session?.stop();
+  };
+
+  const toggleVoice = () => {
+    if (listening || voiceSessionRef.current) {
+      stopVoice();
+      return;
+    }
+
+    setVoiceErr('');
+    setInterimVoice('');
+
+    const session = startSpeechRecognitionSession({
+      win: typeof window !== 'undefined' ? window : undefined,
+      lang: 'en-IN',
+      onTranscript: (finalTranscript) => {
+        setF((p) => ({
+          ...p,
+          description: appendSpeechTranscript(p.description, finalTranscript),
+        }));
+      },
+      onInterim: (interim) => setInterimVoice(interim),
+      onError: (msg) => setVoiceErr(msg),
+      onEnd: () => {
+        voiceSessionRef.current = null;
+        setListening(false);
+        setInterimVoice('');
+      },
+    });
+
+    if (!session.ok) {
+      voiceSessionRef.current = null;
+      setListening(false);
+      setInterimVoice('');
+      setVoiceErr(session.error);
+      return;
+    }
+
+    voiceSessionRef.current = session;
     setListening(true);
-    rec.start();
   };
 
   const handleFileChange = (e) => {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
-    const allowed = ['application/pdf', 'image/jpeg', 'image/png'];
-    const valid = [];
-    for (const file of files) {
-      if (!allowed.includes(file.type)) {
-        setErr('Only PDF, JPEG, and PNG files are allowed.');
-        return;
-      }
-      if (file.size > 5 * 1024 * 1024) {
-        setErr('Each file must be 5 MB or less.');
-        return;
-      }
-      valid.push(file);
-    }
-    if (attachments.length + valid.length > 3) {
-      setErr('You can attach a maximum of 3 supporting documents.');
+    const result = validateSelectedDocumentFiles(files, attachments);
+    if (!result.ok) {
+      setDocErr(result.error);
+      e.target.value = '';
       return;
     }
-    setAttachments((prev) => [...prev, ...valid]);
-    setErr('');
+    setAttachments((prev) => [...prev, ...result.files]);
+    setDocErr('');
     e.target.value = '';
   };
 
   const removeAttachment = (index) => {
     setAttachments((prev) => prev.filter((_, i) => i !== index));
+    setDocErr('');
   };
 
   const requestWritingAssist = async () => {
@@ -145,8 +188,10 @@ export default function SubmitForm() {
 
   const submit = async (e) => {
     e.preventDefault();
+    if (listening || voiceSessionRef.current) stopVoice();
     setLoading(true);
     setErr('');
+    setDocErr('');
     const out = await fetchJson('/api/rti', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -175,11 +220,11 @@ export default function SubmitForm() {
             method: 'POST',
             body: fd,
           });
-          const upData = await upRes.json().catch(() => null);
-          if (!upRes.ok) {
+          const parsed = await parseUploadHttpResponse(upRes);
+          if (!parsed.ok) {
             failedDocs.push({
               name: file.name,
-              error: upData?.error || `Upload failed (HTTP ${upRes.status}).`,
+              error: parsed.error || `Upload failed (HTTP ${upRes.status}).`,
             });
           } else {
             uploadedDocs.push(file.name);
@@ -280,8 +325,14 @@ export default function SubmitForm() {
               >
                 <Wand2 size={13} /> {assistLoading ? 'Improving…' : 'Improve wording'}
               </button>
-              <button type="button" onClick={startVoice} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${listening ? 'animate-pulse-ring bg-rose-500 text-white' : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'}`}>
-                <Mic size={13} /> {listening ? 'Listening…' : 'Speak'}
+              <button
+                type="button"
+                onClick={toggleVoice}
+                disabled={loading}
+                aria-pressed={listening}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition disabled:opacity-50 ${listening ? 'animate-pulse-ring bg-rose-500 text-white' : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'}`}
+              >
+                <Mic size={13} /> {listening ? 'Stop listening' : 'Speak'}
               </button>
             </div>
           </div>
@@ -290,6 +341,17 @@ export default function SubmitForm() {
             <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100"><div className={`h-full rounded-full transition-all duration-500 ${pct >= 100 ? 'bg-emerald-500' : 'bg-gradient-to-r from-orange-500 to-indigo-500'}`} style={{ width: `${pct}%` }} /></div>
             <span className="text-xs text-slate-400">{len} chars {pct >= 100 ? '✓' : '(min 30)'}</span>
           </div>
+
+          {listening && (
+            <p className="mt-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-800">
+              <b>Listening…</b> Speak clearly into your microphone. Click &ldquo;Stop listening&rdquo; when finished.
+              {interimVoice ? <span className="mt-1 block italic text-indigo-600">&ldquo;{interimVoice}&rdquo;</span> : null}
+            </p>
+          )}
+
+          {voiceErr && (
+            <p role="alert" className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{voiceErr}</p>
+          )}
 
           {assistError && (
             <p className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{assistError}</p>
@@ -331,48 +393,67 @@ export default function SubmitForm() {
         {/* Supporting Documents Attachment Picker */}
         <div className="space-y-2 border-t pt-4">
           <div className="flex items-center justify-between">
-            <label className="label !mb-0 flex items-center gap-1.5 font-bold">
+            <label htmlFor="rti-supporting-documents" className="label !mb-0 flex items-center gap-1.5 font-bold">
               <Paperclip size={14} className="text-slate-500" /> Supporting Documents (Optional)
             </label>
             <span className="text-xs text-slate-400">{attachments.length}/3 attached</span>
           </div>
           <p className="text-xs text-slate-500">
-            Attach relevant proofs, previous correspondence, or official notices (PDF, JPG, PNG up to 5 MB each).
+            Attach relevant proofs, previous correspondence, or official notices (PDF, JPG, PNG up to 5 MB each; max ~4.5 MB per file on serverless hosting).
           </p>
 
+          <input
+            ref={fileInputRef}
+            id="rti-supporting-documents"
+            type="file"
+            accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+            multiple
+            disabled={loading}
+            onChange={handleFileChange}
+            className="sr-only"
+          />
+
           {attachments.length < 3 && (
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 px-4 py-2.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100/50">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 px-4 py-2.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100/50 disabled:cursor-not-allowed disabled:opacity-60"
+            >
               <Paperclip size={14} /> Add Attachment
-              <input
-                type="file"
-                accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-                multiple
-                onChange={handleFileChange}
-                className="hidden"
-              />
-            </label>
+            </button>
+          )}
+
+          {docErr && (
+            <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{docErr}</p>
           )}
 
           {attachments.length > 0 && (
             <div className="space-y-1.5 pt-1">
               {attachments.map((file, idx) => (
-                <div key={idx} className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs border border-slate-200">
+                <div key={`${file.name}-${file.size}-${idx}`} className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs border border-slate-200">
                   <div className="flex items-center gap-2 truncate">
                     <FileText size={14} className="text-indigo-600 shrink-0" />
                     <span className="truncate font-medium text-slate-700">{file.name}</span>
-                    <span className="text-slate-400">({(file.size / 1024).toFixed(0)} KB)</span>
+                    <span className="text-slate-400">({Math.max(1, Math.round(file.size / 1024))} KB)</span>
                   </div>
                   <button
                     type="button"
+                    disabled={loading}
                     onClick={() => removeAttachment(idx)}
-                    className="text-slate-400 hover:text-rose-600"
+                    className="text-slate-400 hover:text-rose-600 disabled:opacity-40"
                     title="Remove"
+                    aria-label={`Remove ${file.name}`}
                   >
                     <X size={14} />
                   </button>
                 </div>
               ))}
             </div>
+          )}
+
+          {uploadingDocs && (
+            <p className="text-xs font-medium text-indigo-700">Uploading attached documents…</p>
           )}
         </div>
 

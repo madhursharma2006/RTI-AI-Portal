@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { Sparkles, Save, RefreshCw, Send, XCircle, Shuffle, AlertTriangle, History, Brain, ArrowLeft, Paperclip, FileText, Download, Upload, Printer, Scale } from 'lucide-react';
@@ -7,6 +7,7 @@ import StatusBadge from '@/components/StatusBadge';
 import Timeline from '@/components/Timeline';
 import { DEPARTMENTS, getDepartment } from '@/lib/departments';
 import { fetchJson } from '@/lib/client-fetch';
+import { parseUploadHttpResponse, validateSelectedDocumentFiles } from '@/lib/document-validation';
 import { buildLoginRedirectUrl } from '@/lib/redirect';
 import { fmtDate, daysLeft } from '@/lib/utils';
 
@@ -25,10 +26,17 @@ export default function Application() {
   const [loadError, setLoadError] = useState('');
   const [uploadingDoc, setUploadingDoc] = useState(false);
   const [docError, setDocError] = useState('');
+  const docInputRef = useRef(null);
 
   const handleDocUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const validation = validateSelectedDocumentFiles([file], rec?.documents || []);
+    if (!validation.ok) {
+      setDocError(validation.error);
+      e.target.value = '';
+      return;
+    }
     setDocError('');
     setUploadingDoc(true);
     try {
@@ -39,14 +47,18 @@ export default function Application() {
         method: 'POST',
         body: fd,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setDocError(data.error || 'Failed to upload document.');
+      if (res.status === 401) {
+        window.location.replace(buildLoginRedirectUrl(safeNextPath));
+        return;
+      }
+      const parsed = await parseUploadHttpResponse(res);
+      if (!parsed.ok) {
+        setDocError(parsed.error || 'Failed to upload document.');
       } else {
         await load();
       }
     } catch {
-      setDocError('Error uploading document.');
+      setDocError('Network error while uploading document. Please try again.');
     } finally {
       setUploadingDoc(false);
       e.target.value = '';
@@ -233,17 +245,24 @@ export default function Application() {
 
             {(!isOfficer || role === 'citizen') && open && (rec.documents?.length || 0) < 3 && (
               <div className="no-print mt-4 border-t pt-3">
-                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 px-3.5 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100/50">
+                <input
+                  ref={docInputRef}
+                  id="application-doc-upload"
+                  type="file"
+                  disabled={uploadingDoc}
+                  accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                  onChange={handleDocUpload}
+                  className="sr-only"
+                />
+                <button
+                  type="button"
+                  disabled={uploadingDoc}
+                  onClick={() => docInputRef.current?.click()}
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 px-3.5 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100/50 disabled:cursor-not-allowed disabled:opacity-60"
+                >
                   <Upload size={13} />
                   <span>{uploadingDoc ? 'Uploading document...' : 'Attach additional document'}</span>
-                  <input
-                    type="file"
-                    disabled={uploadingDoc}
-                    accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-                    onChange={handleDocUpload}
-                    className="hidden"
-                  />
-                </label>
+                </button>
               </div>
             )}
           </section>

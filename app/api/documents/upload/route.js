@@ -1,7 +1,12 @@
 import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { pgRepo } from '@/lib/pg-repo';
-import { saveSupportingDocument, ALLOWED_MIME_TYPES, MAX_FILE_SIZE } from '@/lib/documents';
+import {
+  saveSupportingDocument,
+  ALLOWED_MIME_TYPES,
+  MAX_FILE_SIZE,
+  normalizeDocumentMimeType,
+} from '@/lib/documents';
 import { enforceRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { logSanitizedDbError } from '@/lib/pg-errors';
 
@@ -31,7 +36,8 @@ export async function POST(req) {
     const applicationId = formData.get('applicationId');
     const file = formData.get('file');
 
-    if (typeof applicationId !== 'string' || !applicationId.trim()) {
+    const trimmedAppId = typeof applicationId === 'string' ? applicationId.trim() : '';
+    if (!trimmedAppId) {
       return NextResponse.json({ error: 'Missing applicationId.' }, { status: 400 });
     }
 
@@ -39,7 +45,7 @@ export async function POST(req) {
       return NextResponse.json({ error: 'Missing file upload.' }, { status: 400 });
     }
 
-    const app = await pgRepo.findRtiApplicationById(applicationId);
+    const app = await pgRepo.findRtiApplicationById(trimmedAppId);
     if (!app) {
       return NextResponse.json({ error: 'RTI application not found.' }, { status: 404 });
     }
@@ -49,7 +55,8 @@ export async function POST(req) {
       return NextResponse.json({ error: 'Forbidden: You cannot attach documents to this application.' }, { status: 403 });
     }
 
-    if (!ALLOWED_MIME_TYPES.has(file.type)) {
+    const normalizedMimeType = normalizeDocumentMimeType(file.type, file.name);
+    if (!ALLOWED_MIME_TYPES.has(normalizedMimeType)) {
       return NextResponse.json({ error: 'Invalid file type. Only PDF, JPEG, and PNG are allowed.' }, { status: 400 });
     }
 
@@ -64,6 +71,10 @@ export async function POST(req) {
     const arrayBuffer = await file.arrayBuffer();
     const fileBuffer = Buffer.from(arrayBuffer);
 
+    if (fileBuffer.length === 0) {
+      return NextResponse.json({ error: 'File cannot be empty.' }, { status: 400 });
+    }
+
     if (fileBuffer.length > MAX_FILE_SIZE) {
       return NextResponse.json({ error: 'File size exceeds maximum 5 MB limit.' }, { status: 400 });
     }
@@ -72,7 +83,7 @@ export async function POST(req) {
       applicationId: app.id,
       userId: user.id,
       fileName: file.name,
-      mimeType: file.type,
+      mimeType: normalizedMimeType,
       fileBuffer,
     });
 
@@ -91,6 +102,7 @@ export async function POST(req) {
       err.message &&
       (err.message.includes('Maximum') ||
         err.message.includes('Unsupported') ||
+        err.message.includes('Invalid') ||
         err.message.includes('exceeds') ||
         err.message.includes('empty'))
     ) {
